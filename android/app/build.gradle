@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+
+// version name/code come from the game content version (e.g. 0.1.0 → 100)
+def gameVersion = new groovy.json.JsonSlurper().parse(file('../../dist/version.json')).version
+def parts = gameVersion.tokenize('.').collect { it as int }
+
+android {
+    namespace 'de.bakusa.megacity'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'de.bakusa.megacity'
+        minSdk 26
+        targetSdk 35
+        versionCode parts[0] * 10000 + parts[1] * 100 + parts[2]
+        versionName gameVersion
+    }
+    signingConfigs {
+        release {
+            def ks = System.getenv('MEGACITY_KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('MEGACITY_KEYSTORE_PASSWORD')
+                keyAlias 'megacity'
+                keyPassword System.getenv('MEGACITY_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv('MEGACITY_KEYSTORE_FILE') ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    androidResources { noCompress 'html', 'json' }
+}

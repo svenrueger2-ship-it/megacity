@@ -1,0 +1,166 @@
+// Small procedural geometry builder: boxes, roofs, cylinders with vertex colours and a "glow" attribute
+// (windows that light up at night). Everything is merged into one non-indexed BufferGeometry.
+
+import * as THREE from 'three';
+
+export class Geo {
+  /** high detail (near LOD) */
+  hi = true;
+  constructor(hi = true) { this.hi = hi; }
+  pos: number[] = []; nor: number[] = []; col: number[] = []; glow: number[] = [];
+  private tri(a: number[], b: number[], c: number[], color: THREE.Color, g: number) {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    for (const p of [a, b, c]) { this.pos.push(p[0], p[1], p[2]); this.nor.push(nx, ny, nz); this.col.push(color.r, color.g, color.b); this.glow.push(g); }
+  }
+  quad(a: number[], b: number[], c: number[], d: number[], color: number | THREE.Color, g = 0) {
+    const col = color instanceof THREE.Color ? color : new THREE.Color(color);
+    this.tri(a, b, c, col, g); this.tri(a, c, d, col, g);
+  }
+  /** axis-aligned box: centre x/z, bottom y */
+  box(x: number, y: number, z: number, w: number, h: number, d: number, color: number, opts: { top?: number; glow?: number; noBottom?: boolean } = {}) {
+    const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, y1 = y + h;
+    const g = opts.glow || 0;
+    this.quad([x0, y, z1], [x1, y, z1], [x1, y1, z1], [x0, y1, z1], color, g); // front +z
+    this.quad([x1, y, z0], [x0, y, z0], [x0, y1, z0], [x1, y1, z0], color, g); // back
+    this.quad([x1, y, z1], [x1, y, z0], [x1, y1, z0], [x1, y1, z1], color, g); // +x
+    this.quad([x0, y, z0], [x0, y, z1], [x0, y1, z1], [x0, y1, z0], color, g); // -x
+    this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], opts.top ?? color, 0); // top
+  }
+  /** building block with window bands on all four sides */
+  tower(x: number, y: number, z: number, w: number, d: number, floors: number, fh: number, wall: number, win: number, opts: { top?: number; glowP?: number; seed?: number; bands?: boolean } = {}) {
+    this.box(x, y, z, w, floors * fh + 0.3, d, wall, { top: opts.top ?? 0x6b7280 });
+    const seed = opts.seed ?? 1;
+    // windows: thin quads slightly in front of each façade
+    const e = 0.04;
+    for (let f = 0; f < floors; f++) {
+      const wy0 = y + f * fh + fh * 0.3, wy1 = y + f * fh + fh * 0.8;
+      for (let side = 0; side < 4; side++) {
+        const len = side % 2 === 0 ? w : d;
+        const n = Math.max(1, Math.floor(len / 2.2));
+        if (opts.bands) {
+          const lit = ((seed * 31 + f * 7 + side * 13) % 10) / 10 < (opts.glowP ?? 0.6) ? 1 : 0.15;
+          this.facadeQuad(x, z, w, d, side, -len / 2 + 0.25, len / 2 - 0.25, wy0, wy1, e, win, lit);
+          continue;
+        }
+        for (let k = 0; k < n; k++) {
+          const c = -len / 2 + (k + 0.5) * (len / n);
+          const lit = ((seed * 17 + f * 5 + k * 3 + side * 11) % 10) / 10 < (opts.glowP ?? 0.55) ? 1 : 0.1;
+          this.win(x, z, w, d, side, c - 0.55, c + 0.55, wy0, wy1, win, lit);
+        }
+      }
+    }
+  }
+  /** quad on a façade: side 0=+z,1=+x,2=-z,3=-x ; a/b along the side */
+  facadeQuad(x: number, z: number, w: number, d: number, side: number, a: number, b: number, y0: number, y1: number, e: number, color: number, glow: number) {
+    if (side === 0) this.quad([x + a, y0, z + d / 2 + e], [x + b, y0, z + d / 2 + e], [x + b, y1, z + d / 2 + e], [x + a, y1, z + d / 2 + e], color, glow);
+    else if (side === 2) this.quad([x - a, y0, z - d / 2 - e], [x - b, y0, z - d / 2 - e], [x - b, y1, z - d / 2 - e], [x - a, y1, z - d / 2 - e], color, glow);
+    else if (side === 1) this.quad([x + w / 2 + e, y0, z - a], [x + w / 2 + e, y0, z - b], [x + w / 2 + e, y1, z - b], [x + w / 2 + e, y1, z - a], color, glow);
+    else this.quad([x - w / 2 - e, y0, z + a], [x - w / 2 - e, y0, z + b], [x - w / 2 - e, y1, z + b], [x - w / 2 - e, y1, z + a], color, glow);
+  }
+  /** box glued to a façade: along = position along the side, out = how far it sticks out */
+  facadeBox(x: number, z: number, w: number, d: number, side: number, along: number, y: number, len: number, h: number, out: number, color: number, glow = 0) {
+    if (side === 0) this.box(x + along, y, z + d / 2 + out / 2, len, h, out, color, { glow });
+    else if (side === 2) this.box(x - along, y, z - d / 2 - out / 2, len, h, out, color, { glow });
+    else if (side === 1) this.box(x + w / 2 + out / 2, y, z - along, out, h, len, color, { glow });
+    else this.box(x - w / 2 - out / 2, y, z + along, out, h, len, color, { glow });
+  }
+  /** framed window with sill and mullion (frames only in high detail) */
+  win(x: number, z: number, w: number, d: number, side: number, a: number, b: number, y0: number, y1: number, glass: number, glow: number, frame = 0xf8fafc) {
+    if (this.hi) {
+      this.facadeQuad(x, z, w, d, side, a - 0.12, b + 0.12, y0 - 0.12, y1 + 0.12, 0.03, frame, 0);
+      this.facadeBox(x, z, w, d, side, (a + b) / 2, y0 - 0.2, b - a + 0.35, 0.1, 0.18, frame);
+    }
+    this.facadeQuad(x, z, w, d, side, a, b, y0, y1, 0.05, glass, glow);
+    if (this.hi && b - a > 0.8) this.facadeQuad(x, z, w, d, side, (a + b) / 2 - 0.04, (a + b) / 2 + 0.04, y0, y1, 0.07, frame, 0);
+  }
+  /** railing between two points at height y */
+  rail(x0: number, z0: number, x1: number, z1: number, y: number, h: number, color: number) {
+    const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 0.6));
+    const ax = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+    this.box((x0 + x1) / 2, y + h - 0.06, (z0 + z1) / 2, ax ? len : 0.06, 0.06, ax ? 0.06 : len, color);
+    for (let i = 0; i <= n; i++) { const t = i / n; this.box(x0 + (x1 - x0) * t, y, z0 + (z1 - z0) * t, 0.05, h, 0.05, color); }
+  }
+  /** gable roof along x (ridge parallel to x) */
+  gable(x: number, y: number, z: number, w: number, d: number, h: number, color: number, gableColor: number) {
+    const x0 = x - w / 2 - 0.3, x1 = x + w / 2 + 0.3, z0 = z - d / 2 - 0.35, z1 = z + d / 2 + 0.35, yr = y + h;
+    this.quad([x0, y, z1], [x1, y, z1], [x1, yr, z], [x0, yr, z], color);
+    this.quad([x1, y, z0], [x0, y, z0], [x0, yr, z], [x1, yr, z], color);
+    const g = new THREE.Color(gableColor);
+    this.tri2([x + w / 2, y, z + d / 2], [x + w / 2, y, z - d / 2], [x + w / 2, yr, z], g);
+    this.tri2([x - w / 2, y, z - d / 2], [x - w / 2, y, z + d / 2], [x - w / 2, yr, z], g);
+  }
+  private tri2(a: number[], b: number[], c: number[], col: THREE.Color) { this.tri(a, b, c, col, 0); }
+  /** hip-like pyramid roof */
+  pyramid(x: number, y: number, z: number, w: number, d: number, h: number, color: number) {
+    const x0 = x - w / 2 - 0.25, x1 = x + w / 2 + 0.25, z0 = z - d / 2 - 0.25, z1 = z + d / 2 + 0.25, t = [x, y + h, z];
+    const c = new THREE.Color(color);
+    this.tri([x0, y, z1], [x1, y, z1], t, c, 0); this.tri([x1, y, z1], [x1, y, z0], t, c, 0);
+    this.tri([x1, y, z0], [x0, y, z0], t, c, 0); this.tri([x0, y, z0], [x0, y, z1], t, c, 0);
+  }
+  cyl(x: number, y: number, z: number, r: number, h: number, color: number, seg = 10, top?: number, r2 = r) {
+    const c = new THREE.Color(color), ct = new THREE.Color(top ?? color);
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+      const p0 = [x + Math.cos(a0) * r, y, z + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, y, z + Math.sin(a1) * r];
+      const q0 = [x + Math.cos(a0) * r2, y + h, z + Math.sin(a0) * r2], q1 = [x + Math.cos(a1) * r2, y + h, z + Math.sin(a1) * r2];
+      this.tri(p0, q1, p1, c, 0); this.tri(p0, q0, q1, c, 0);
+      if (r2 > 0) this.tri([x, y + h, z], q1, q0, ct, 0);
+    }
+  }
+  cone(x: number, y: number, z: number, r: number, h: number, color: number, seg = 8) { this.cyl(x, y, z, r, h, color, seg, color, 0); }
+  /** low-poly blob (crown of a tree) */
+  blob(x: number, y: number, z: number, r: number, h: number, color: number) {
+    const c = new THREE.Color(color);
+    const seg = 7, rings = [[0, 0.55], [0.35, 1], [0.75, 0.8], [1, 0]];
+    for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2 + k * 0.4, a1 = ((i + 1) / seg) * Math.PI * 2 + k * 0.4;
+      const [ya, ra] = rings[k], [yb, rb] = rings[k + 1];
+      const p0 = [x + Math.cos(a0) * r * ra, y + h * ya, z + Math.sin(a0) * r * ra], p1 = [x + Math.cos(a1) * r * ra, y + h * ya, z + Math.sin(a1) * r * ra];
+      const q0 = [x + Math.cos(a0) * r * rb, y + h * yb, z + Math.sin(a0) * r * rb], q1 = [x + Math.cos(a1) * r * rb, y + h * yb, z + Math.sin(a1) * r * rb];
+      this.tri(p0, q1, p1, c, 0); if (rb > 0) this.tri(p0, q0, q1, c, 0);
+    }
+  }
+  /** flat quad lying on the ground */
+  ground(x: number, y: number, z: number, w: number, d: number, color: number, g = 0) {
+    this.quad([x - w / 2, y, z + d / 2], [x + w / 2, y, z + d / 2], [x + w / 2, y, z - d / 2], [x - w / 2, y, z - d / 2], color, g);
+  }
+  build(ao = true): THREE.BufferGeometry {
+    if (ao) {
+      const P = this.pos, Nn = this.nor, C = this.col;
+      for (let i = 0; i < P.length / 3; i++) {
+        const y = P[i * 3 + 1], ny = Nn[i * 3 + 1];
+        if (ny > 0.85) continue;                               // tops/roofs stay bright
+        const f = Math.min(1, 0.55 + Math.max(0, y) * 0.12);    // contact shadow near the ground
+        const side = 1 + Nn[i * 3 + 2] * 0.06 - Nn[i * 3] * 0.03; // subtle painterly facet contrast
+        C[i * 3] *= f * side; C[i * 3 + 1] *= f * side; C[i * 3 + 2] *= f * side * 0.98;
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('glow', new THREE.Float32BufferAttribute(this.glow, 1));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+/** shared uniforms for night lighting */
+export const nightUniform = { value: 0 };
+
+/** MeshStandardMaterial with vertex colours + window glow at night (+ per-instance glow factor) */
+export function glowMaterial(opts: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.0, ...opts });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = nightUniform;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;\n#ifdef USE_INSTANCING\nattribute float iGlow;\n#endif')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;\n#ifdef USE_INSTANCING\nvGlow *= iGlow;\n#endif');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * vGlow * uNight * 1.6;');
+  };
+  return m;
+}

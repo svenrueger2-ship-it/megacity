@@ -1,0 +1,54 @@
+// Visual smoke test: menu → new game → build a town → screenshots (day, night, info view, panels).
+import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+const srv = createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(readFileSync('dist/index.html')); }).listen(8123);
+const W = +(process.env.W || 1600), H = +(process.env.H || 760);
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+const errs = [];
+p.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.text()); });
+p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
+await p.goto('http://localhost:8123/');
+await p.waitForTimeout(6000);
+await p.screenshot({ path: 'shots/01-menu.png' });
+await p.click('#m-new'); await p.waitForTimeout(2500);
+await p.screenshot({ path: 'shots/02-newgame.png' });
+await p.click('[data-preset="' + (process.env.PRESET || 'kueste') + '"]'); await p.waitForTimeout(2500);
+await p.click('#ng-go'); await p.waitForTimeout(3000);
+await p.screenshot({ path: 'shots/03-start.png' });
+const info = await p.evaluate(() => {
+  const { game: g } = window.__mc; const c = g.c;
+  const tx = Math.floor(g.cam.target.x / 8), tz = Math.floor(g.cam.target.z / 8);
+  const ox = tx - 14, oz = tz - 14; const res = [];
+  for (let k = 0; k <= 28; k += 7) { res.push(c.buildRoad(c.roadLine(ox, oz + k, ox + 28, oz + k), k === 14 ? 2 : 1)); res.push(c.buildRoad(c.roadLine(ox + k, oz, ox + k, oz + 28), 1)); }
+  c.applyZone(ox, oz, ox + 13, oz + 28, 1); c.applyZone(ox + 14, oz, ox + 20, oz + 28, 2); c.applyZone(ox + 21, oz, ox + 28, oz + 13, 3); c.applyZone(ox + 21, oz + 15, ox + 28, oz + 28, 4);
+  let w = 0; for (let z = oz; z < oz + 30 && w < 6; z += 2) if (c.placeService('wind', ox - 3, z, 0)) w++;
+  let t = 0; for (let z = oz; z < oz + 30 && t < 6; z += 2) if (c.placeService('tower', ox - 5, z, 0)) t++;
+  c.placeService('plaza', ox + 2, oz + 1, 0);
+  c.money = 500000;
+  for (let d = 0; d < 260; d++) { g.sim.day(); if (d === 120) { c.placeService('police', ox + 8, oz + 8, 0); c.placeService('fire', ox + 8, oz + 1, 0); c.placeService('school', ox + 1, oz + 8, 0); c.placeService('clinic', ox + 15, oz + 22, 0); for (let z = oz; z < oz + 30; z += 2) { c.placeService('wind', ox - 7, z, 0); c.placeService('tower', ox - 9, z, 0); } } }
+  for (const [ty, x, z] of [['fountain', ox * 8 + 30, oz * 8 + 26], ['bench', ox * 8 + 24, oz * 8 + 30], ['statue', ox * 8 + 36, oz * 8 + 36]]) c.placeProp(ty, x, z, 0);
+  c.tod = 8.2; g.cam.jump((ox + 14) * 8, (oz + 14) * 8, 330); g.cam.pitch = 0.62; g.cam.snap();
+  window.__mc.hud.refresh();
+  return { roads: res, w, t, pop: c.st.pop, b: c.st.buildings, money: Math.round(c.money), demand: c.st.demand.join(','), happy: c.st.happy };
+});
+console.log(JSON.stringify(info));
+await p.waitForTimeout(5000);
+await p.screenshot({ path: 'shots/04-city-morning.png' });
+await p.evaluate(() => { const g = window.__mc.game; g.cam.dist = 120; g.cam.pitch = 0.35; g.cam.yaw += 0.9; });
+await p.waitForTimeout(3000); await p.screenshot({ path: 'shots/05-close.png' });
+await p.evaluate(() => { const g = window.__mc.game; g.c.tod = 21.3; g.cam.dist = 380; g.cam.pitch = 0.6; });
+await p.waitForTimeout(2500); await p.screenshot({ path: 'shots/06-night.png' });
+await p.evaluate(() => { const g = window.__mc.game; g.c.tod = 13; g.cam.dist = 1500; g.cam.pitch = 0.75; });
+await p.waitForTimeout(3000); await p.screenshot({ path: 'shots/07-overview.png' });
+await p.evaluate(() => { const g = window.__mc.game; g.cam.dist = 380; g.cam.pitch = 0.9; g.setInfo('land'); });
+await p.click('[data-cat="info"]'); await p.waitForTimeout(2500); await p.screenshot({ path: 'shots/08-info.png' });
+await p.click('[data-cat="info"]'); await p.click('[data-cat="zones"]'); await p.waitForTimeout(400);
+await p.click('[data-p="budget"]'); await p.waitForTimeout(800); await p.screenshot({ path: 'shots/09-budget-zones.png' });
+await p.evaluate(() => { const g = window.__mc.game; const c = g.c; const b = c.buildings.find((x) => x && x.kind === 'zone' && x.type === 1 && x.level > 1) || c.buildings.find((x) => x && x.kind === 'zone'); g.select({ kind: 'building', b }); });
+await p.waitForTimeout(800); await p.screenshot({ path: 'shots/10-inspect.png' });
+await p.evaluate(() => { const g = window.__mc.game; g.c.day = 340; g.c.tod = 11; g.select(null); g.cam.dist = 420; });
+await p.waitForTimeout(3000); await p.screenshot({ path: 'shots/11-winter.png' });
+console.log('ERRORS', errs.slice(0, 20));
+await b.close(); srv.close();

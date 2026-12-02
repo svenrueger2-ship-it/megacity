@@ -1,0 +1,154 @@
+// Renderer, sky, sun/moon, day-night cycle, fog, shadows and graphics quality.
+
+import * as THREE from 'three';
+import { WORLD, CELL } from '../config';
+import { nightUniform } from './geo';
+import { clamp, smoothstep } from '../core/rng';
+
+export type Quality = 'niedrig' | 'mittel' | 'hoch' | 'ultra';
+
+export class SceneCtx {
+  renderer: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(50, 1, 1, 14000);
+  sun = new THREE.DirectionalLight(0xffffff, 2.6);
+  hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b6b3a, 0.9);
+  sky: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  fog = new THREE.Fog(0xbfd4e6, 900, 5200);
+  outer: THREE.Mesh;
+  quality: Quality = 'hoch';
+  night = 0;
+  sunDir = new THREE.Vector3();
+  horizon = new THREE.Color();
+  light = 1;
+  outerSea = false;
+
+  constructor(public canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene.fog = this.fog;
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(11000, 32, 16), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uNight: { value: 0 } },
+      vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }',
+      fragmentShader: `uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uSunCol; uniform float uNight; varying vec3 vDir;
+        float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
+        void main(){
+          vec3 d = normalize(vDir);
+          float y = max(d.y, 0.0);
+          vec3 col = mix(uHor, uTop, pow(y, 0.55));
+          if (d.y < 0.0) col = uHor * (1.0 + d.y * 0.6);
+          float s = max(dot(d, normalize(uSun)), 0.0);
+          col += uSunCol * (pow(s, 900.0) * 6.0 + pow(s, 12.0) * 0.35) * (1.0 - uNight);
+          vec3 g = floor(d * 260.0);
+          float st = step(0.9965, h(g)) * uNight * smoothstep(0.05, 0.3, d.y);
+          col += vec3(st);
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    this.sky.frustumCulled = false; this.sky.renderOrder = -1;
+    this.scene.add(this.sky, this.hemi, this.sun, this.sun.target);
+    this.sun.castShadow = true;
+    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.6; this.sun.shadow.radius = 3;
+    // ground beyond the map edge so the horizon never ends in the void
+    // four slabs around the map (a square ring), so nothing is visible below the horizon but land or sea
+    const E = WORLD * 5, parts: THREE.BufferGeometry[] = [];
+    for (const [x, z, w, d] of [[-E / 2, WORLD / 2, E, WORLD + 2 * E], [WORLD + E / 2, WORLD / 2, E, WORLD + 2 * E], [WORLD / 2, -E / 2, WORLD, E], [WORLD / 2, WORLD + E / 2, WORLD, E]]) {
+      const g = new THREE.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2); g.translate(x, 0, z); parts.push(g);
+    }
+    const og = mergeGeos(parts);
+    this.outer = new THREE.Mesh(og, new THREE.MeshStandardMaterial({ color: 0x5e7a45, roughness: 1 }));
+    this.outer.receiveShadow = true;
+    this.scene.add(this.outer);
+    this.setQuality('hoch');
+  }
+
+  setQuality(q: Quality) {
+    this.quality = q;
+    const dpr = window.devicePixelRatio || 1;
+    const scale = { niedrig: 0.75, mittel: 1, hoch: 1.5, ultra: 2 }[q];
+    this.renderer.setPixelRatio(Math.min(dpr, scale));
+    const sm = { niedrig: 0, mittel: 1024, hoch: 2048, ultra: 4096 }[q];
+    this.renderer.shadowMap.enabled = sm > 0;
+    this.sun.castShadow = sm > 0;
+    if (sm) { this.sun.shadow.mapSize.set(sm, sm); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget; }
+    this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
+  }
+
+  resize(w: number, h: number) { this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+
+  /** tod: hours (0..24); season 0..3; target: what the camera looks at; dist: camera distance (shadow frustum size) */
+  updateDayNight(tod: number, season: number, target: THREE.Vector3, dist: number) {
+    const dayLen = [9, 13, 16, 12][season];                 // hours of daylight
+    const rise = 12 - dayLen / 2;
+    const ph = (tod - rise) / dayLen;                        // 0..1 during the day
+    const maxEl = [0.42, 0.85, 1.05, 0.7][season];          // radians
+    let el: number, az: number;
+    if (ph >= 0 && ph <= 1) { el = Math.sin(ph * Math.PI) * maxEl; az = Math.PI * (0.5 + ph); }
+    else { const nph = ((tod - rise - dayLen + 24) % 24) / (24 - dayLen); el = -Math.sin(nph * Math.PI) * 0.6; az = Math.PI * (1.5 + nph); }
+    this.sunDir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).normalize();
+    const day = smoothstep(-0.08, 0.18, el);
+    this.night = 1 - smoothstep(-0.12, 0.08, el);
+    this.light = day;
+    nightUniform.value = this.night;
+    // sun / moon light
+    const low = smoothstep(0.35, 0.02, el);
+    const sunCol = new THREE.Color(1, 0.93, 0.8).lerp(new THREE.Color(1, 0.6, 0.32), low * day);
+    if (day > 0.02) {
+      this.sun.color.copy(sunCol); this.sun.intensity = 2.7 * day;
+      this.sun.position.copy(this.sunDir).multiplyScalar(2500).add(target);
+    } else { // moon
+      this.sun.color.setRGB(0.55, 0.65, 0.95); this.sun.intensity = 0.35;
+      this.sun.position.set(-this.sunDir.x, Math.abs(this.sunDir.y) + 0.4, -this.sunDir.z).normalize().multiplyScalar(2500).add(target);
+    }
+    this.sun.target.position.copy(target);
+    this.hemi.intensity = 0.3 + 1.15 * day;
+    this.hemi.color.setRGB(0.72, 0.85, 1).lerp(new THREE.Color(0.25, 0.3, 0.5), 1 - day);
+    this.hemi.groundColor.setRGB(0.42, 0.36, 0.22).multiplyScalar(0.4 + 0.6 * day);
+    // fog / horizon colour
+    const dayH = new THREE.Color(0xa9d4f0), duskH = new THREE.Color(0xe7b48d), nightH = new THREE.Color(0x0d1626);
+    this.horizon.copy(dayH).lerp(duskH, low * day * 0.85).lerp(nightH, this.night);
+    if (season === 0) this.horizon.lerp(new THREE.Color(0xd5dde6), 0.25 * day);
+    this.fog.color.copy(this.horizon);
+    const su = this.sky.material.uniforms;
+    su.uHor.value.copy(this.horizon);
+    su.uTop.value.setRGB(0.12, 0.42, 0.86).lerp(new THREE.Color(0.32, 0.38, 0.6), low * day * 0.6).lerp(new THREE.Color(0.01, 0.02, 0.06), this.night);
+    su.uSun.value.copy(this.sunDir); su.uSunCol.value.copy(sunCol); su.uNight.value = this.night;
+    this.sky.position.copy(this.camera.position);
+    this.fog.near = 900 + dist * 1.5; this.fog.far = 4200 + dist * 4;
+    this.renderer.toneMappingExposure = 1.05 + this.night * 0.3;
+    // shadow frustum follows the camera target
+    const S = clamp(dist * 0.9, 90, 900);
+    const sc = this.sun.shadow.camera as THREE.OrthographicCamera;
+    sc.left = -S; sc.right = S; sc.top = S; sc.bottom = -S; sc.near = 10; sc.far = 6000; sc.updateProjectionMatrix();
+    // snap target to shadow texels to reduce shimmering
+    const texel = (2 * S) / (this.sun.shadow.mapSize.x || 1024);
+    this.sun.target.position.x = Math.round(target.x / texel) * texel; this.sun.target.position.z = Math.round(target.z / texel) * texel;
+    const om = this.outer.material as THREE.MeshStandardMaterial;
+    if (this.outerSea) { om.color.setHex(0x1d6a9a); om.roughness = 0.35; om.metalness = 0.1; }
+    else { om.color.setHex([0x7f8466, 0x5f9443, 0x557f3a, 0x7d7440][season]); om.roughness = 1; om.metalness = 0; }
+    void CELL;
+  }
+
+  render() { this.renderer.render(this.scene, this.camera); }
+}
+
+function mergeGeos(gs: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], idx: number[] = [];
+  let o = 0;
+  for (const g of gs) {
+    const p = g.attributes.position.array, n = g.attributes.normal.array, ix = g.index!.array;
+    for (let i = 0; i < p.length; i++) { pos.push(p[i]); nor.push(n[i]); }
+    for (let i = 0; i < ix.length; i++) idx.push(ix[i] + o);
+    o += p.length / 3;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+  return g;
+}

@@ -1,0 +1,336 @@
+// Game: owns world, simulation, views, camera, tools and the main loop.
+
+import * as THREE from 'three';
+import { N, CELL, WORLD, SPEEDS, DAY_SECONDS, CYCLE_SECONDS, ROADS, ZONE_NAMES, WATER_LEVEL } from '../config';
+import { Terrain, MapPreset } from '../world/terrain';
+import { City, Building } from '../city/city';
+import { Sim } from '../city/sim';
+import { Traffic } from '../city/traffic';
+import { SVC, PROP } from '../city/defs';
+import { SceneCtx } from '../render/scene';
+import { TerrainView, terrainUniforms } from '../render/terrainView';
+import { RoadView } from '../render/roadView';
+import { ObjectsView, LOD_DIST } from '../render/objects';
+import { Overlay, InfoView } from '../render/overlay';
+import { buildArchetype } from '../render/archetypes';
+import { CameraCtl } from './camera';
+import { clamp } from '../core/rng';
+
+export type Tool =
+  | { kind: 'inspect' }
+  | { kind: 'road'; road: number }
+  | { kind: 'zone'; zone: number }
+  | { kind: 'svc'; id: string; rot: number }
+  | { kind: 'prop'; id: string; rot: number }
+  | { kind: 'terra'; mode: 'raise' | 'lower' | 'smooth' | 'flatten' | 'water'; size: number }
+  | { kind: 'trees'; add: boolean; size: number }
+  | { kind: 'bulldoze' };
+
+export interface Pick { x: number; y: number; z: number; cx: number; cz: number }
+
+export interface GameEvents {
+  toast(text: string, kind?: 'info' | 'good' | 'warn' | 'bad'): void;
+  select(sel: Selection | null): void;
+  preview(text: string, ok: boolean): void;
+  tick(): void;
+}
+export type Selection = { kind: 'building'; b: Building } | { kind: 'road'; x: number; z: number } | { kind: 'cell'; x: number; z: number };
+
+export class Game {
+  sc: SceneCtx; t = new Terrain(); c: City; sim: Sim; traffic: Traffic;
+  tv!: TerrainView; rv!: RoadView; ov!: ObjectsView; overlay!: Overlay; cam: CameraCtl;
+  speed = 1; lastSpeed = 1;
+  tool: Tool = { kind: 'inspect' };
+  info: InfoView = '';
+  terrainVersion = 0;
+  time = 0; private dayAcc = 0; private heatAcc = 0; private autosaveAcc = 0;
+  running = false; menuMode = false; photo = false;
+  selected: Selection | null = null;
+  ev: GameEvents;
+  onAutosave: (() => void) | null = null;
+  private dragStart: Pick | null = null; private lastCell = -1; private held: Pick | null = null;
+  private ghostGeo = new Map<string, THREE.BufferGeometry>(); // archetype previews (keyed by id)
+  private selRing: THREE.Mesh;
+
+  constructor(canvas: HTMLCanvasElement, ev: GameEvents) {
+    this.ev = ev;
+    this.sc = new SceneCtx(canvas);
+    this.cam = new CameraCtl(this.sc.camera, this.t);
+    this.c = new City(this.t); this.sim = new Sim(this.c); this.traffic = new Traffic(this.c);
+    const rg = new THREE.RingGeometry(0.9, 1, 48); rg.rotateX(-Math.PI / 2);
+    this.selRing = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9, depthTest: false, fog: false }));
+    this.selRing.renderOrder = 10; this.selRing.visible = false;
+    this.sc.scene.add(this.selRing);
+  }
+
+  // ------------------------------------------------------------------ world setup
+  newWorld(seed: number, preset: MapPreset, opts: { name: string; mode: 'sandbox' | 'karriere' }) {
+    this.t.generate(seed, preset);
+    this.c = new City(this.t);
+    this.c.name = opts.name; this.c.mode = opts.mode;
+    this.c.money = opts.mode === 'sandbox' ? 0 : 70000;
+    this.c.rng.state = seed * 13 + 7;
+    this.c.computeAccess();
+    this.attach();
+    // start view: flattest dry spot near the centre
+    let best = { x: WORLD / 2, z: WORLD / 2, s: 1e9 };
+    for (let k = 0; k < 400; k++) {
+      const x = 60 + ((k * 37) % 136), z = 60 + ((k * 61) % 136);
+      if (this.t.isWater(x, z)) continue;
+      let s = 0; for (let dz = -4; dz <= 4; dz += 2) for (let dx = -4; dx <= 4; dx += 2) s += this.t.slope(x + dx, z + dz) + (this.t.isWater(x + dx, z + dz) ? 50 : 0);
+      s += Math.hypot(x - N / 2, z - N / 2) * 0.05;
+      if (s < best.s) best = { x: x * CELL, z: z * CELL, s };
+    }
+    this.cam.jump(best.x, best.z, 420); this.cam.pitch = 0.75; this.cam.snap();
+  }
+
+  /** (re)create views for the current terrain/city */
+  attach() {
+    const scn = this.sc.scene;
+    for (const g of [this.tv?.group, this.rv?.group, this.ov?.group, this.overlay?.group]) if (g) {
+      scn.remove(g);
+      g.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry && !this.ghostGeo.has(m.geometry.uuid)) m.geometry.dispose();
+        const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+        for (const mt of mats) { for (const v of Object.values(mt)) if (v instanceof THREE.Texture) v.dispose(); mt.dispose(); }
+      });
+    }
+    this.sim = new Sim(this.c); this.traffic = new Traffic(this.c);
+    this.tv = new TerrainView(this.t); this.rv = new RoadView(this.c); this.ov = new ObjectsView(this.c, this.traffic); this.overlay = new Overlay(this.c);
+    scn.add(this.tv.group, this.rv.group, this.ov.group, this.overlay.group);
+    this.sc.outerSea = this.t.preset === 'kueste'; this.sc.outer.position.y = this.sc.outerSea ? -0.4 : 1.2;
+    this.sim.updateFields(true);
+    this.terrainVersion++;
+    this.selected = null; this.selRing.visible = false;
+    this.cam.t = this.t;
+  }
+
+  // ------------------------------------------------------------------ loop
+  frame(dtReal: number) {
+    if (!this.tv) return;
+    const dt = Math.min(0.1, dtReal);
+    this.time += dt;
+    const c = this.c;
+    const gdt = dt * SPEEDS[this.speed];
+    if (!this.menuMode && gdt > 0) {
+      this.dayAcc += gdt;
+      let n = 0;
+      while (this.dayAcc >= DAY_SECONDS && n++ < 4) { this.dayAcc -= DAY_SECONDS; this.sim.day(); this.ev.tick(); }
+      c.tod = (c.tod + gdt * 24 / CYCLE_SECONDS) % 24;
+      for (let k = 0, steps = Math.ceil(gdt / 0.1); k < steps; k++) this.traffic.update(gdt / steps);
+    }
+    if (this.menuMode) c.tod = 10.5;
+    // continuous tools
+    if (this.held && !this.menuMode) this.applyHeld(dt);
+    // terrain + objects
+    if (this.t.dirty.length) { this.tv.sync(); this.terrainVersion++; }
+    this.tv.setSeason(c.season);
+    this.rv.update(this.terrainVersion);
+    this.ov.lodDist = LOD_DIST[this.sc.quality]; this.ov.update(c.season, this.terrainVersion, this.time, dt, this.sc.camera.position);
+    this.overlay.updateZones(this.terrainVersion);
+    this.heatAcc += dt;
+    if (this.info && this.heatAcc > 1.2) { this.heatAcc = 0; this.refreshHeat(); }
+    // camera, lights
+    if (!this.menuMode && !this.photo) this.keyboard(dt);
+    this.cam.update(dt);
+    this.sc.updateDayNight(c.tod, c.season, this.cam.smoothTarget, this.cam.smoothDist);
+    this.overlay.setLight(this.sc.light);
+    const wm = this.tv.waterMat.uniforms;
+    wm.uTime.value = this.time; wm.uSun.value.copy(this.sc.sunDir); wm.uSunCol.value.copy(this.sc.sun.color); wm.uSky.value.copy(this.sc.horizon);
+    wm.uLight.value = 0.25 + 0.75 * this.sc.light; wm.uFrozen.value = c.season === 0 && this.t.preset === 'gebirge' ? 0.6 : 0;
+    if (this.selected?.kind === 'building') {
+      const b = this.selected.b;
+      if (!this.c.buildings[b.id]) this.select(null);
+      else { const r = Math.max(b.w, b.d) * CELL * 0.75 + 2; this.selRing.scale.setScalar(r); this.selRing.position.set((b.x + b.w / 2) * CELL, this.t.cellAvg(b.x, b.z) + 0.6, (b.z + b.d / 2) * CELL); this.selRing.visible = true; }
+    }
+    this.sc.render();
+    if (!this.menuMode && c.st && (this.autosaveAcc += dt) > 180) { this.autosaveAcc = 0; this.onAutosave?.(); }
+  }
+  refreshHeat() {
+    const f = this.sim.f;
+    this.overlay.updateHeat(this.info, { land: f.land, pollution: f.pollution, police: f.police, fire: f.fire, health: f.health, school: f.school, park: f.park }, this.traffic.load);
+  }
+  setInfo(v: InfoView) { this.info = v; this.sim.updateFields(true); this.heatAcc = 99; if (!v) this.overlay.updateHeat('', {}, this.traffic.load); }
+  setSpeed(i: number) { if (i > 0) this.lastSpeed = i; this.speed = i; }
+  togglePause() { this.setSpeed(this.speed ? 0 : this.lastSpeed || 1); }
+
+  // ------------------------------------------------------------------ keyboard camera
+  keys = new Set<string>();
+  private keyboard(dt: number) {
+    const k = this.keys, sp = this.cam.dist * 1.1 * dt * (k.has('Shift') ? 2.5 : 1);
+    if (k.has('w') || k.has('ArrowUp')) this.cam.move(sp, 0);
+    if (k.has('s') || k.has('ArrowDown')) this.cam.move(-sp, 0);
+    if (k.has('a') || k.has('ArrowLeft')) this.cam.move(0, -sp);
+    if (k.has('d') || k.has('ArrowRight')) this.cam.move(0, sp);
+    if (k.has('q')) this.cam.rotate(-1.6 * dt);
+    if (k.has('e')) this.cam.rotate(1.6 * dt);
+    if (k.has('r')) this.cam.tilt(0.9 * dt);
+    if (k.has('f')) this.cam.tilt(-0.9 * dt);
+  }
+
+  // ------------------------------------------------------------------ picking
+  private ray = new THREE.Raycaster();
+  pick(nx: number, ny: number): Pick | null {
+    this.ray.setFromCamera(new THREE.Vector2(nx, ny), this.sc.camera);
+    const o = this.ray.ray.origin, d = this.ray.ray.direction;
+    let prev = 0, step = 4;
+    for (let s = 0; s < 9000; s += step) {
+      const x = o.x + d.x * s, y = o.y + d.y * s, z = o.z + d.z * s;
+      const ground = Math.max(this.t.heightAt(x, z), WATER_LEVEL);
+      if (y <= ground) {
+        let a = prev, b = s;
+        for (let i = 0; i < 14; i++) { const m = (a + b) / 2; const mx = o.x + d.x * m, mz = o.z + d.z * m; if (o.y + d.y * m <= Math.max(this.t.heightAt(mx, mz), WATER_LEVEL)) b = m; else a = m; }
+        const px = o.x + d.x * b, pz = o.z + d.z * b;
+        if (px < 0 || pz < 0 || px >= WORLD || pz >= WORLD) return null;
+        return { x: px, y: o.y + d.y * b, z: pz, cx: Math.floor(px / CELL), cz: Math.floor(pz / CELL) };
+      }
+      prev = s; step = Math.min(24, 4 + s * 0.004);
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------------ tools
+  setTool(t: Tool) {
+    this.tool = t; this.dragStart = null; this.held = null; this.lastCell = -1;
+    this.overlay.clearPreview();
+    this.overlay.showAllZones = t.kind === 'zone';
+    terrainUniforms.uGrid.value = t.kind === 'road' || t.kind === 'zone' || t.kind === 'svc' ? 1 : 0;
+    if (t.kind !== 'inspect') this.select(null);
+    this.ev.preview('', true);
+  }
+  rotateTool() { const t = this.tool; if (t.kind === 'svc' || t.kind === 'prop') { t.rot = (t.rot + 1) % 4; if (this.hoverP) this.hover(this.hoverP); } }
+  private hoverP: Pick | null = null;
+
+  hover(p: Pick | null) {
+    this.hoverP = p;
+    if (!p) { if (!this.dragStart) this.overlay.clearPreview(); return; }
+    terrainUniforms.uCursor.value.set(p.x, p.y, p.z);
+    const t = this.tool;
+    if (this.dragStart) { this.dragPreview(p); return; }
+    if (t.kind === 'terra' || t.kind === 'trees') this.overlay.setRing(p.x, p.z, t.size * CELL, t.kind === 'trees' ? (t.add ? 0x86efac : 0xfca5a5) : 0xffffff);
+    else if (t.kind === 'svc') this.svcPreview(p);
+    else if (t.kind === 'road' || t.kind === 'zone' || t.kind === 'bulldoze') this.overlay.previewCells([[p.cx, p.cz]], true, t.kind === 'bulldoze' ? 0xef4444 : undefined);
+    else if (t.kind === 'prop') this.overlay.setRing(p.x, p.z, 2, 0xfde68a);
+  }
+  private svcPreview(p: Pick) {
+    const t = this.tool as Extract<Tool, { kind: 'svc' }>;
+    const plan = this.c.svcPlan(t.id, p.cx, p.cz, t.rot);
+    const cells: [number, number][] = [];
+    for (let z = plan.z; z < plan.z + plan.d; z++) for (let x = plan.x; x < plan.x + plan.w; x++) cells.push([x, z]);
+    this.overlay.previewCells(cells, plan.ok);
+    let g = this.ghostGeo.get(t.id); if (!g) { g = buildArchetype(`s_${t.id}_0`); this.ghostGeo.set(t.id, g); }
+    const cx = (plan.x + plan.w / 2) * CELL, cz = (plan.z + plan.d / 2) * CELL;
+    this.overlay.setGhost(g, cx, this.t.cellAvg(Math.max(0, plan.x), Math.max(0, plan.z)) + 0.05, cz, t.rot * Math.PI / 2, plan.ok);
+    const s = SVC[t.id];
+    this.ev.preview(plan.ok ? `${s.name} · ${this.money(s.cost)} · ${this.money(s.upkeep)}/Monat` : plan.reason, plan.ok);
+  }
+  private dragPreview(p: Pick) {
+    const t = this.tool, s = this.dragStart!;
+    if (t.kind === 'road') {
+      const cells = this.c.roadLine(s.cx, s.cz, p.cx, p.cz);
+      const plan = this.c.roadPlan(cells, t.road);
+      this.overlay.previewCells(cells, plan.ok);
+      this.ev.preview(plan.ok ? `${ROADS[t.road].name} · ${cells.length} Felder · ${this.money(plan.cost)}${plan.bridge ? ` · Brücke ${plan.bridge}` : ''}` : plan.reason, plan.ok);
+    } else if (t.kind === 'zone') {
+      const cells: [number, number][] = [];
+      for (let z = Math.min(s.cz, p.cz); z <= Math.max(s.cz, p.cz); z++) for (let x = Math.min(s.cx, p.cx); x <= Math.max(s.cx, p.cx); x++) if (this.c.inside(x, z) && this.c.zoneable(x, z, t.zone)) cells.push([x, z]);
+      const plan = this.c.zoneRect(s.cx, s.cz, p.cx, p.cz, t.zone);
+      this.overlay.previewCells(cells, !plan.reason, t.zone ? undefined : 0xf87171);
+      this.ev.preview(plan.reason || `${t.zone ? ZONE_NAMES[t.zone] : 'Zonen entfernen'} · ${plan.cells} Felder${plan.cost ? ' · ' + this.money(plan.cost) : ''}`, !plan.reason);
+    }
+  }
+
+  down(p: Pick | null) {
+    if (!p) return;
+    const t = this.tool;
+    if (t.kind === 'road' || t.kind === 'zone') { this.dragStart = p; this.dragPreview(p); }
+    else if (t.kind === 'terra' || t.kind === 'trees') { this.held = p; this.applyHeld(0.08); }
+    else if (t.kind === 'bulldoze') { this.lastCell = -1; this.bulldoze(p); this.held = p; }
+  }
+  move(p: Pick | null, isDown: boolean) {
+    if (!p) return;
+    this.hover(p);
+    if (!isDown) return;
+    if (this.held) { this.held = p; if (this.tool.kind === 'bulldoze') this.bulldoze(p); }
+  }
+  up(p: Pick | null) {
+    const t = this.tool, s = this.dragStart;
+    this.held = null; this.endHeld();
+    if (s && p) {
+      if (t.kind === 'road') {
+        const cells = this.c.roadLine(s.cx, s.cz, p.cx, p.cz);
+        const plan = this.c.roadPlan(cells, t.road);
+        if (plan.ok) { this.c.buildRoad(cells, t.road); this.traffic.roadsChanged(); this.ev.tick(); }
+        else this.ev.toast(plan.reason, 'warn');
+      } else if (t.kind === 'zone') {
+        const plan = this.c.zoneRect(s.cx, s.cz, p.cx, p.cz, t.zone);
+        if (plan.reason) this.ev.toast(plan.reason, 'warn'); else { this.c.applyZone(s.cx, s.cz, p.cx, p.cz, t.zone); this.ev.tick(); }
+      }
+    }
+    this.dragStart = null;
+    this.ev.preview('', true);
+    if (p) this.hover(p); else this.overlay.clearPreview();
+  }
+  tap(p: Pick | null) {
+    const t = this.tool;
+    if (!p) return;
+    if (t.kind === 'inspect') { this.inspect(p); return; }
+    if (t.kind === 'svc') {
+      const b = this.c.placeService(t.id, p.cx, p.cz, t.rot);
+      if (b) { this.ev.toast(`${SVC[t.id].name} gebaut`, 'good'); this.sim.updateFields(true); if (this.info) this.refreshHeat(); this.ev.tick(); }
+      else this.ev.toast(this.c.svcPlan(t.id, p.cx, p.cz, t.rot).reason, 'warn');
+      this.svcPreview(p);
+    } else if (t.kind === 'prop') {
+      if (this.c.placeProp(t.id, p.x, p.z, t.rot * Math.PI / 2 + (Math.random() - 0.5) * 0.3)) this.ev.tick();
+      else this.ev.toast(this.c.canAfford(PROP[t.id].cost) ? 'Hier nicht möglich' : 'Nicht genug Geld', 'warn');
+    }
+  }
+  private bulldoze(p: Pick) {
+    const i = p.cz * N + p.cx; if (i === this.lastCell) return; this.lastCell = i;
+    const r = this.c.bulldozeCell(p.cx, p.cz);
+    if (r) { this.traffic.roadsChanged(); this.sim.updateFields(true); this.ev.tick(); }
+  }
+  private applyHeld(dt: number) {
+    const t = this.tool, p = this.held!;
+    if (t.kind === 'terra') {
+      const c = this.c;
+      const locked = (vx: number, vz: number) => {
+        for (const [dx, dz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) { const x = vx + dx, z = vz + dz; if (c.inside(x, z) && (c.road[z * N + x] || c.bld[z * N + x] >= 0)) return true; }
+        return false;
+      };
+      if (!c.canAfford(50)) { this.ev.toast('Nicht genug Geld', 'warn'); this.held = null; return; }
+      const mode = t.mode === 'water' ? 'flatten' : t.mode;
+      if (!this.flattenTarget || t.mode !== 'flatten') this.flattenTarget = this.t.heightAt(p.x, p.z);
+      const target = t.mode === 'water' ? WATER_LEVEL - 3.5 : this.flattenTarget;
+      const strength = { raise: 9, lower: 9, smooth: 5, flatten: 6, water: 7 }[t.mode] * dt * 4;
+      const vol = this.t.brush(p.x, p.z, t.size, mode, strength, target, locked);
+      c.spend(Math.round(vol * 0.08));
+      this.overlay.setRing(p.x, p.z, t.size * CELL);
+    } else if (t.kind === 'trees') {
+      const k = p.cz * N + p.cx; if (k === this.lastCell && !t.add) return; this.lastCell = k;
+      if (t.add && !this.c.canAfford(20)) return;
+      const n = this.t.treeBrush(p.x, p.z, t.size, t.add, (x, z) => !this.c.road[z * N + x] && this.c.bld[z * N + x] < 0);
+      if (t.add) this.c.spend(n * 20);
+      this.overlay.setRing(p.x, p.z, t.size * CELL, t.add ? 0x86efac : 0xfca5a5);
+    }
+  }
+  private flattenTarget = 0;
+  endHeld() { this.flattenTarget = 0; }
+
+  inspect(p: Pick) {
+    const b = this.c.building(p.cx, p.cz);
+    if (b) this.select({ kind: 'building', b });
+    else if (this.c.road[p.cz * N + p.cx]) this.select({ kind: 'road', x: p.cx, z: p.cz });
+    else this.select({ kind: 'cell', x: p.cx, z: p.cz });
+  }
+  select(s: Selection | null) {
+    this.selected = s;
+    if (!s || s.kind !== 'building') this.selRing.visible = false;
+    this.ev.select(s);
+  }
+
+  money(v: number) { return (this.c.sandbox ? '' : '') + Math.round(v).toLocaleString('de-DE') + ' €'; }
+  /** remove trees/flatten under farms etc. is handled by sim; helper for UI */
+  clampSize(s: number) { return clamp(s, 1, 8); }
+}

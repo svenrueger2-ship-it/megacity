@@ -1,0 +1,152 @@
+// Entry point: boot, main menu (with live 3D background), new game, continue, live updates.
+
+import { Game } from './game/game';
+import { Hud, patchHtml, wishesHtml } from './ui/hud';
+import { bindInput } from './ui/input';
+import { MAP_PRESETS, MapPreset } from './world/terrain';
+import { listSaves, loadGame, saveGame, loadSetting, SLOT_NAMES, SaveMeta } from './storage/save';
+import { GAME_VERSION } from './data/patchnotes';
+import { icon } from './ui/icons';
+import { platform } from './platform';
+import { Quality } from './render/scene';
+
+const app = document.getElementById('app')!;
+app.innerHTML = '<canvas id="c"></canvas>';
+const canvas = document.getElementById('c') as HTMLCanvasElement;
+
+let hud: Hud;
+const game = new Game(canvas, {
+  toast: (t, k) => hud?.toast(t, k),
+  select: (s) => hud?.select(s),
+  preview: (t, ok) => hud?.setHint(t, ok),
+  tick: () => hud?.refresh(),
+});
+hud = new Hud(game);
+bindInput(game, canvas);
+game.onAutosave = () => { saveGame(game, 'auto').catch(() => {}); };
+
+function resize() { game.sc.resize(window.innerWidth, window.innerHeight); }
+window.addEventListener('resize', resize); resize();
+
+let last = performance.now();
+function loop(now: number) {
+  const dt = (now - last) / 1000; last = now;
+  game.frame(dt);
+  if (!game.menuMode) hud.tickClock();
+  requestAnimationFrame(loop);
+}
+
+// ------------------------------------------------------------------ main menu
+const menu = document.createElement('div');
+menu.id = 'menu';
+document.getElementById('app')!.appendChild(menu);
+
+function startGame() {
+  game.menuMode = false; game.cam.orbit = 0;
+  menu.classList.remove('open'); hud.root.classList.remove('hidden');
+  game.setSpeed(1); hud.renderTray(); hud.refresh();
+}
+
+async function showMenu() {
+  game.menuMode = true; game.cam.orbit = 0.035;
+  if (!game.tv) { game.newWorld(Math.floor(Math.random() * 1e6), MAP_PRESETS[Math.floor(Math.random() * 4)].id, { name: 'Menü', mode: 'sandbox' }); game.c.day = 150; }
+  game.setTool({ kind: 'inspect' }); game.setInfo('');
+  hud.root.classList.add('hidden'); hud.panel = ''; hud.renderPanel();
+  game.cam.pitch = 0.42; game.cam.dist = 900;
+  const saves = await listSaves();
+  const auto = saves.find((s) => s.slot === 'auto');
+  menu.innerHTML = `
+    <div class="mleft">
+      <div class="logo"><span>PROJECT</span><b>MEGA<em>CITY</em></b><small>Bauen · Verwalten · Erleben</small></div>
+      <div class="mbtns">
+        ${auto ? `<button class="mbtn primary" id="m-cont">${icon('play')}<div><b>Weiterspielen</b><small>${esc(auto.name)} · ${auto.pop.toLocaleString('de-DE')} Einw. · ${auto.date}</small></div></button>` : ''}
+        <button class="mbtn ${auto ? '' : 'primary'}" id="m-new">${icon('star')}<div><b>Neues Spiel</b><small>Karriere oder Sandbox</small></div></button>
+        <button class="mbtn" id="m-load" ${saves.length ? '' : 'disabled'}>${icon('save')}<div><b>Laden</b><small>${saves.length} Spielstände</small></div></button>
+        <button class="mbtn" id="m-set">${icon('gear')}<div><b>Grafik</b><small id="m-q">${game.sc.quality}</small></div></button>
+      </div>
+      <div class="mfoot">v${GAME_VERSION}${platform.android ? ' · Android ' + platform.appVersion() : ''} · Live-Updates aktiv</div>
+    </div>
+    <div class="mcenter" id="mcenter"></div>
+    <div class="mright">
+      <div class="tabs"><button class="on" data-tab="p">Patchnotes</button><button data-tab="w">Fan-Wünsche</button></div>
+      <div class="tabbody" id="tabbody">${patchHtml()}</div>
+    </div>`;
+  menu.classList.add('open');
+  menu.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.onclick = () => {
+    menu.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
+    document.getElementById('tabbody')!.innerHTML = b.dataset.tab === 'p' ? patchHtml() : wishesHtml();
+  });
+  const center = document.getElementById('mcenter')!;
+  const cont = document.getElementById('m-cont');
+  if (cont) cont.onclick = async () => { if (await loadGame(game, 'auto')) { hud.toast(`Willkommen zurück in ${game.c.name}!`, 'good'); startGame(); } };
+  document.getElementById('m-new')!.onclick = () => newGameForm(center);
+  document.getElementById('m-load')!.onclick = () => loadForm(center, saves);
+  document.getElementById('m-set')!.onclick = () => {
+    const qs: Quality[] = ['niedrig', 'mittel', 'hoch', 'ultra'];
+    const q = qs[(qs.indexOf(game.sc.quality) + 1) % qs.length];
+    game.sc.setQuality(q); document.getElementById('m-q')!.textContent = q;
+    import('./storage/save').then((m) => m.saveSetting('quality', q));
+  };
+}
+
+function esc(s: string) { return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }
+
+function newGameForm(el: HTMLElement) {
+  let preset: MapPreset = 'tal', mode: 'karriere' | 'sandbox' = 'karriere';
+  let seed = Math.floor(Math.random() * 999999);
+  el.innerHTML = `<div class="mcard">
+    <h2>Neues Spiel</h2>
+    <label class="field"><span>Name der Stadt</span><input id="ng-name" value="Neustadt" maxlength="28"></label>
+    <div class="field"><span>Spielmodus</span><div class="seg">
+      <button data-mode="karriere" class="on"><b>Karriere</b><small>70.000 € Startkapital, Meilensteine schalten Gebäude frei</small></button>
+      <button data-mode="sandbox"><b>Sandbox</b><small>Unbegrenztes Geld, alles freigeschaltet</small></button></div></div>
+    <div class="field"><span>Landschaft</span><div class="presets">${MAP_PRESETS.map((p) => `<button data-preset="${p.id}" class="${p.id === preset ? 'on' : ''}"><b>${p.name}</b><small>${p.desc}</small></button>`).join('')}</div></div>
+    <div class="field row"><span>Karten-Seed</span><input id="ng-seed" value="${seed}" inputmode="numeric"><button class="chip" id="ng-dice">${icon('dice', 16)} Zufall</button><button class="chip" id="ng-prev">${icon('camera', 16)} Vorschau</button></div>
+    <button class="btn big" id="ng-go">${icon('play', 18)} Stadt gründen</button>
+  </div>`;
+  const pick = (sel: string, attr: string, cb: (v: string) => void) => el.querySelectorAll<HTMLButtonElement>(sel).forEach((b) => b.onclick = () => { el.querySelectorAll(sel).forEach((x) => x.classList.toggle('on', x === b)); cb(b.getAttribute(attr)!); preview(); });
+  const preview = () => { seed = parseInt((document.getElementById('ng-seed') as HTMLInputElement).value) || 1; game.newWorld(seed, preset, { name: 'Vorschau', mode: 'sandbox' }); game.c.day = 150; game.cam.pitch = 0.5; game.cam.dist = 1300; game.cam.snap(); };
+  pick('[data-mode]', 'data-mode', (v) => { mode = v as 'karriere'; });
+  pick('[data-preset]', 'data-preset', (v) => { preset = v as MapPreset; });
+  document.getElementById('ng-dice')!.onclick = () => { (document.getElementById('ng-seed') as HTMLInputElement).value = String(Math.floor(Math.random() * 999999)); preview(); };
+  document.getElementById('ng-prev')!.onclick = preview;
+  document.getElementById('ng-go')!.onclick = () => {
+    seed = parseInt((document.getElementById('ng-seed') as HTMLInputElement).value) || 1;
+    const name = (document.getElementById('ng-name') as HTMLInputElement).value.trim() || 'Neustadt';
+    game.newWorld(seed, preset, { name, mode });
+    hud.toast(mode === 'sandbox' ? 'Sandbox: baue, was du willst!' : 'Tipp: Straße ziehen, Wohn- und Gewerbezonen ausweisen, dann Strom (Windrad) und Wasser (Pumpe am Ufer) bauen.', 'info');
+    startGame();
+    saveGame(game, 'auto').catch(() => {});
+  };
+  preview();
+}
+
+function loadForm(el: HTMLElement, saves: SaveMeta[]) {
+  el.innerHTML = `<div class="mcard"><h2>Spielstand laden</h2>${saves.map((m) => `<button class="slot" data-slot="${m.slot}"><b>${SLOT_NAMES[m.slot]} – ${esc(m.name)}</b><small>${m.mode === 'sandbox' ? 'Sandbox' : 'Karriere'} · ${m.pop.toLocaleString('de-DE')} Einw. · ${m.date} · gespeichert ${new Date(m.saved).toLocaleString('de-DE')}</small></button>`).join('')}</div>`;
+  el.querySelectorAll<HTMLButtonElement>('[data-slot]').forEach((b) => b.onclick = async () => { if (await loadGame(game, b.dataset.slot as SaveMeta['slot'])) startGame(); });
+}
+
+hud.onMainMenu = () => { showMenu(); };
+(window as unknown as { __mc: unknown }).__mc = { game, hud }; // debugging / automated tests
+
+// save when the app goes to the background (Android)
+document.addEventListener('visibilitychange', () => { if (document.hidden && !game.menuMode) saveGame(game, 'auto').catch(() => {}); });
+
+// live update from the Android shell: save, then reload into the same game
+platform.onLive(async (e) => {
+  if (e.state !== 'installed') return;
+  hud.toast(`Update ${e.version} installiert${e.title ? ' – ' + e.title : ''}. Spiel wird gespeichert und neu geladen …`, 'good');
+  if (!game.menuMode) await saveGame(game, 'auto').catch(() => {});
+  setTimeout(() => platform.reload(game.menuMode ? '' : 'auto'), 1800);
+});
+
+(async () => {
+  const q = await loadSetting<Quality>('quality');
+  if (q) game.sc.setQuality(q);
+  else if (/Android|iPhone|iPad/i.test(navigator.userAgent)) game.sc.setQuality('mittel');
+  requestAnimationFrame(loop);
+  const m = location.hash.match(/continue=(\w+)/);
+  if (m && await loadGame(game, m[1] as SaveMeta['slot'])) { history.replaceState(null, '', location.pathname); startGame(); hud.toast(`Aktualisiert auf Version ${GAME_VERSION}`, 'good'); }
+  else showMenu();
+  document.getElementById('boot')?.remove();
+})();

@@ -1,0 +1,50 @@
+# Baut die Android-App (APK), signiert mit den Repo-Secrets MEGACITY_KEYSTORE_B64 / MEGACITY_KEYSTORE_PASSWORD
+# und legt sie als MEGACITY-Android.apk ins Release "live" (immer gleicher Download-Link).
+# Neue APK nur nötig, wenn sich android/ ändert – Spielinhalte kommen per Live-Update.
+name: Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: node build.mjs
+      - run: mkdir -p android/app/src/main/assets && cp dist/index.html dist/version.json android/app/src/main/assets/
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - name: Signaturschlüssel
+        env:
+          KS: ${{ secrets.MEGACITY_KEYSTORE_B64 }}
+          PW: ${{ secrets.MEGACITY_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/megacity.jks"
+            echo "MEGACITY_KEYSTORE_FILE=$RUNNER_TEMP/megacity.jks" >> $GITHUB_ENV
+            echo "MEGACITY_KEYSTORE_PASSWORD=$PW" >> $GITHUB_ENV
+            echo "SIGNED=1" >> $GITHUB_ENV
+          else
+            echo "::warning::Keine Signatur-Secrets – Test-Build mit Debug-Schlüssel, wird NICHT veröffentlicht."
+          fi
+      - working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - run: cp android/app/build/outputs/apk/release/app-release.apk MEGACITY-Android.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: MEGACITY-Android, path: MEGACITY-Android.apk }
+      - name: Im Release "live" veröffentlichen
+        if: env.SIGNED == '1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view live >/dev/null 2>&1 || gh release create live --prerelease --title "Live-Updates" --notes "Live-Updates"
+          gh release upload live MEGACITY-Android.apk --clobber

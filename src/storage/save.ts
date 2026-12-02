@@ -1,0 +1,90 @@
+// Save games in IndexedDB: 3 slots + autosave. Typed arrays are stored natively (structured clone).
+
+import { Game } from '../game/game';
+import { City } from '../city/city';
+import { MapPreset } from '../world/terrain';
+import { GAME_VERSION } from '../data/patchnotes';
+
+export const SLOTS = ['auto', 'slot1', 'slot2', 'slot3'] as const;
+export type Slot = typeof SLOTS[number];
+export const SLOT_NAMES: Record<Slot, string> = { auto: 'Autosave', slot1: 'Spielstand 1', slot2: 'Spielstand 2', slot3: 'Spielstand 3' };
+
+export interface SaveMeta { slot: Slot; name: string; mode: string; pop: number; money: number; date: string; saved: number; version: string }
+interface SaveData extends SaveMeta {
+  seed: number; preset: MapPreset;
+  h: Float32Array; trees: Uint8Array; temp: Float32Array; moist: Float32Array;
+  road: Uint8Array; zone: Uint8Array;
+  buildings: unknown[]; props: unknown[]; nextProp: number;
+  city: Record<string, unknown>;
+  cam: { x: number; z: number; dist: number; yaw: number; pitch: number };
+}
+
+function db(): Promise<IDBDatabase> {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('megacity', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('saves'); r.result.createObjectStore('meta'); r.result.createObjectStore('settings'); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function put(store: string, key: string, v: unknown) {
+  const d = await db();
+  await new Promise<void>((res, rej) => { const tx = d.transaction(store, 'readwrite'); tx.objectStore(store).put(v, key); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+}
+async function get<T>(store: string, key: string): Promise<T | undefined> {
+  const d = await db();
+  return new Promise((res, rej) => { const tx = d.transaction(store, 'readonly'); const r = tx.objectStore(store).get(key); r.onsuccess = () => res(r.result as T); r.onerror = () => rej(r.error); });
+}
+
+const CITY_KEYS = ['name', 'mode', 'money', 'taxes', 'serviceBudget', 'loans', 'day', 'tod', 'milestone', 'notices', 'noticeId', 'peakPop'] as const;
+
+export async function saveGame(g: Game, slot: Slot): Promise<void> {
+  const c = g.c, t = g.t;
+  const city: Record<string, unknown> = {};
+  for (const k of CITY_KEYS) city[k] = JSON.parse(JSON.stringify((c as unknown as Record<string, unknown>)[k]));
+  city.history = c.st.history.slice(); city.rng = c.rng.state;
+  const meta: SaveMeta = { slot, name: c.name, mode: c.mode, pop: c.st.pop, money: Math.round(c.money), date: c.dateString(), saved: Date.now(), version: GAME_VERSION };
+  const data: SaveData = {
+    ...meta, seed: t.seed, preset: t.preset, h: t.h.slice(), trees: t.trees.slice(), temp: t.temp.slice(), moist: t.moist.slice(),
+    road: c.road.slice(), zone: c.zone.slice(),
+    buildings: c.buildings.filter(Boolean).map((b) => ({ ...b!, why: [] })), props: c.props.slice(), nextProp: c.nextProp,
+    city, cam: { x: g.cam.target.x, z: g.cam.target.z, dist: g.cam.dist, yaw: g.cam.yaw, pitch: g.cam.pitch },
+  };
+  await put('saves', slot, data);
+  await put('meta', slot, meta);
+}
+
+export async function listSaves(): Promise<SaveMeta[]> {
+  const out: SaveMeta[] = [];
+  for (const s of SLOTS) { try { const m = await get<SaveMeta>('meta', s); if (m) out.push(m); } catch { /* ignore */ } }
+  return out;
+}
+
+export async function loadGame(g: Game, slot: Slot): Promise<boolean> {
+  const d = await get<SaveData>('saves', slot);
+  if (!d) return false;
+  const t = g.t;
+  t.seed = d.seed; t.preset = d.preset; t.h.set(d.h); t.trees.set(d.trees); t.temp.set(d.temp); t.moist.set(d.moist);
+  t.dirty = []; t.markDirty(0, 0, 255, 255); t.treesDirty = true;
+  const c = new City(t);
+  c.road.set(d.road); c.zone.set(d.zone);
+  const cc = c as unknown as Record<string, unknown>;
+  for (const k of CITY_KEYS) if (d.city[k] !== undefined) cc[k] = d.city[k];
+  c.st.history = (d.city.history as City['st']['history']) || [];
+  c.rng.state = (d.city.rng as number) || 1;
+  for (const raw of d.buildings as City['buildings']) {
+    const b = raw!;
+    while (c.buildings.length <= b.id) c.buildings.push(null);
+    c.buildings[b.id] = { ...b, why: [] };
+    for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) c.bld[z * 256 + x] = b.id;
+  }
+  c.props = d.props as City['props']; c.nextProp = d.nextProp || c.props.length + 1;
+  c.computeAccess();
+  g.c = c;
+  g.attach();
+  g.sim.recount(); // statistics immediately (without advancing time)
+  g.cam.jump(d.cam.x, d.cam.z, d.cam.dist); g.cam.yaw = d.cam.yaw; g.cam.pitch = d.cam.pitch; g.cam.snap();
+  return true;
+}
+
+export async function saveSetting(k: string, v: unknown) { try { await put('settings', k, v); } catch { /* private mode */ } }
+export async function loadSetting<T>(k: string): Promise<T | undefined> { try { return await get<T>('settings', k); } catch { return undefined; } }

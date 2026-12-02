@@ -1,0 +1,30 @@
+# Live-Update: baut dist/index.html + manifest.json und lädt sie ins Release "live".
+# Die Android-App holt sich neue Versionen beim Start und alle 10 Minuten automatisch (SHA-256-geprüft).
+# Auslösen: bei jedem Push auf main, der src/ ändert – oder manuell.
+name: Live-Update
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/**', 'build.mjs', '.github/workflows/release.yml']
+permissions:
+  contents: write
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: node build.mjs
+      - name: Live-Release aktualisieren
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(node -p "require('./dist/manifest.json').version")
+          gh release view live >/dev/null 2>&1 || gh release create live --prerelease --title "Live-Updates" --notes "Wird automatisch aktualisiert. Hier holt sich die App neue Versionen."
+          gh release upload live dist/index.html dist/manifest.json --clobber
+          gh release edit live --notes "Aktuelle Live-Version: $VER"
+          echo "Live-Version $VER veröffentlicht" >> $GITHUB_STEP_SUMMARY

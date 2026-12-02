@@ -1,0 +1,427 @@
+// In-game user interface: top bar, build categories, tool tray, panels (inspector, budget, statistics,
+// milestones, notices, menu), camera controls, photo mode, toasts.
+
+import { Game, Tool, Selection } from '../game/game';
+import { icon } from './icons';
+import { ROADS, ZONE_NAMES, ZONE_COLORS, N, CELL, Zone } from '../config';
+import { SERVICES, SVC, PROPS, MILESTONES, LOANS, SEASONS, ZONE_CAP, UNLOCK_ZONE, UNLOCK_ROAD } from '../city/defs';
+import { INFO_VIEWS, InfoView } from '../render/overlay';
+import { SLOTS, SLOT_NAMES, saveGame, loadGame, listSaves, Slot, saveSetting } from '../storage/save';
+import { FAN_WISHES, PATCHNOTES, GAME_VERSION } from '../data/patchnotes';
+import { platform } from '../platform';
+import { Quality } from '../render/scene';
+
+const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
+const h = (html: string) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild as HTMLElement; };
+const eur = (v: number) => Math.round(v).toLocaleString('de-DE') + ' €';
+const num = (v: number) => Math.round(v).toLocaleString('de-DE');
+
+type Cat = 'roads' | 'zones' | 'supply' | 'services' | 'parks' | 'terrain' | 'info';
+const CATS: { id: Cat | 'bulldoze'; name: string; icon: string }[] = [
+  { id: 'roads', name: 'Straßen', icon: 'road' }, { id: 'zones', name: 'Zonen', icon: 'zone' }, { id: 'supply', name: 'Versorgung', icon: 'power' },
+  { id: 'services', name: 'Dienste', icon: 'service' }, { id: 'parks', name: 'Parks & Deko', icon: 'park' }, { id: 'terrain', name: 'Landschaft', icon: 'terrain' },
+  { id: 'bulldoze', name: 'Abriss', icon: 'bulldoze' }, { id: 'info', name: 'Info-Ansichten', icon: 'layers' },
+];
+const SVC_ICON: Record<string, string> = { wind: 'wind', solar: 'sun', gas: 'factoryGas', pump: 'pump', tower: 'tower', police: 'service', fire: 'flame', clinic: 'cross', school: 'book', park: 'park', plaza: 'tree', sport: 'ball' };
+const PROP_ICON: Record<string, string> = { tree: 'tree', bench: 'bench', lamp: 'lamp', flowers: 'flower', fountain: 'fountain', statue: 'statue', hedge: 'hedge' };
+const ZONE_ICON = ['erase', 'home', 'shop', 'factory', 'office', 'farm'];
+
+export class Hud {
+  root: HTMLElement;
+  cat: Cat | '' = '';
+  panel = '';
+  private toastBox: HTMLElement;
+  private lastNotice = 0;
+  private brush = 3;
+  onMainMenu: () => void = () => {};
+
+  constructor(public g: Game) {
+    this.root = h(`<div id="hud">
+      <div class="topbar">
+        <div class="brand"><b>MEGA</b>CITY</div>
+        <button class="stat" data-p="budget" title="Budget">${icon('money')}<div><span id="s-money">0 €</span><small id="s-flow">±0 €/Monat</small></div></button>
+        <button class="stat" data-p="stats" title="Statistik">${icon('people')}<div><span id="s-pop">0</span><small>Einwohner</small></div></button>
+        <button class="stat" data-p="stats" title="Zufriedenheit">${icon('smile')}<div><span id="s-happy">50 %</span><small>Zufriedenheit</small></div></button>
+        <div class="demand" title="Nachfrage: Wohnen, Gewerbe, Industrie, Büro">
+          ${[1, 2, 3, 4].map((z) => `<div class="dbar"><i id="d${z}" style="--c:#${ZONE_COLORS[z].toString(16).padStart(6, '0')}"></i><em>${'RGIB'[z - 1]}</em></div>`).join('')}
+        </div>
+        <div class="date"><span id="s-date">1. Januar 2027</span><small id="s-time">08:00 · Winter</small></div>
+        <div class="speeds">
+          <button data-sp="0">${icon('pause', 18)}</button><button data-sp="1">1×</button><button data-sp="2">2×</button><button data-sp="3">3×</button>
+        </div>
+        <div class="tright">
+          <button class="ib" data-p="notices" title="Meldungen">${icon('bell')}<i class="badge" id="nbadge"></i></button>
+          <button class="ib" data-p="milestones" title="Meilensteine">${icon('trophy')}</button>
+          <button class="ib" data-p="menu" title="Menü">${icon('menu')}</button>
+        </div>
+      </div>
+      <div class="leftbar">${CATS.map((c) => `<button data-cat="${c.id}" title="${c.name}">${icon(c.icon, 22)}<span>${c.name}</span></button>`).join('')}</div>
+      <div class="tray" id="tray"></div>
+      <div class="hint" id="hint"></div>
+      <div class="camctl">
+        <button data-cam="vogel" title="Vogelperspektive">${icon('bird')}</button>
+        <button data-cam="stadt" title="Stadtperspektive">${icon('city')}</button>
+        <button data-cam="strasse" title="Straßenperspektive">${icon('street')}</button>
+        <button data-cam="tiltup" title="Kamera steiler">${icon('up')}</button>
+        <button data-cam="tiltdown" title="Kamera flacher">${icon('down')}</button>
+        <button data-cam="rot" title="Drehen">${icon('rotate')}</button>
+        <button data-cam="photo" title="Fotomodus">${icon('camera')}</button>
+      </div>
+      <aside class="panel" id="panel"></aside>
+      <div class="toasts" id="toasts"></div>
+      <div class="photo" id="photo">
+        <label>Tageszeit <input type="range" id="ph-tod" min="0" max="24" step="0.1"></label>
+        <label>Drehen <input type="range" id="ph-orbit" min="-0.3" max="0.3" step="0.01" value="0"></label>
+        <button id="ph-shot">${icon('camera')} Bild speichern</button>
+        <button id="ph-exit">${icon('close')} Beenden</button>
+      </div>
+    </div>`);
+    document.getElementById('app')!.appendChild(this.root);
+    this.toastBox = $('#toasts', this.root);
+    this.bind();
+  }
+
+  private bind() {
+    const r = this.root, g = this.g;
+    r.querySelectorAll<HTMLButtonElement>('[data-sp]').forEach((b) => b.onclick = () => { g.setSpeed(+b.dataset.sp!); this.refresh(); });
+    r.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) => b.onclick = () => this.openPanel(this.panel === b.dataset.p ? '' : b.dataset.p!));
+    r.querySelectorAll<HTMLButtonElement>('[data-cat]').forEach((b) => b.onclick = () => {
+      const c = b.dataset.cat as Cat | 'bulldoze';
+      if (c === 'bulldoze') { this.cat = ''; g.setTool(g.tool.kind === 'bulldoze' ? { kind: 'inspect' } : { kind: 'bulldoze' }); this.renderTray(); return; }
+      this.cat = this.cat === c ? '' : c;
+      if (!this.cat) { g.setTool({ kind: 'inspect' }); g.setInfo(''); }
+      if (this.cat !== 'info' && g.info) g.setInfo('');
+      this.renderTray();
+    });
+    r.querySelectorAll<HTMLButtonElement>('[data-cam]').forEach((b) => b.onclick = () => {
+      const k = b.dataset.cam!;
+      if (k === 'tiltup') g.cam.tilt(0.18); else if (k === 'tiltdown') g.cam.tilt(-0.18);
+      else if (k === 'rot') g.cam.rotate(Math.PI / 4);
+      else if (k === 'photo') this.photo(true);
+      else g.cam.preset(k as 'vogel');
+    });
+    $('#ph-exit', r).onclick = () => this.photo(false);
+    $<HTMLInputElement>('#ph-tod', r).oninput = (e) => { g.c.tod = +(e.target as HTMLInputElement).value; };
+    $<HTMLInputElement>('#ph-orbit', r).oninput = (e) => { g.cam.orbit = +(e.target as HTMLInputElement).value; };
+    $('#ph-shot', r).onclick = () => {
+      g.sc.render();
+      const url = g.sc.renderer.domElement.toDataURL('image/png');
+      if (platform.saveImage(url)) { this.toast('Bild gespeichert', 'good'); return; }
+      const a = document.createElement('a'); a.href = url; a.download = `megacity-${g.c.name}-${Date.now()}.png`; a.click();
+      this.toast('Bild gespeichert', 'good');
+    };
+    window.addEventListener('keydown', (e) => {
+      if (g.menuMode || (e.target as HTMLElement).tagName === 'INPUT') return;
+      if (e.key === ' ') { g.togglePause(); this.refresh(); e.preventDefault(); }
+      else if (e.key === '1' || e.key === '2' || e.key === '3') { g.setSpeed(+e.key); this.refresh(); }
+      else if (e.key === 'Escape') { if (g.photo) this.photo(false); else if (this.panel) this.openPanel(''); else { this.cat = ''; g.setTool({ kind: 'inspect' }); g.setInfo(''); this.renderTray(); } }
+      else if (e.key === 'r' && (g.tool.kind === 'svc' || g.tool.kind === 'prop')) g.rotateTool();
+      else if (e.key === 'b') { g.setTool({ kind: 'bulldoze' }); this.cat = ''; this.renderTray(); }
+    });
+  }
+
+  // ------------------------------------------------------------------ tool tray
+  renderTray() {
+    const g = this.g, c = g.c, tray = $('#tray', this.root);
+    this.root.querySelectorAll<HTMLElement>('[data-cat]').forEach((b) => b.classList.toggle('on', b.dataset.cat === this.cat || (b.dataset.cat === 'bulldoze' && g.tool.kind === 'bulldoze')));
+    const card = (key: string, ic: string, name: string, sub: string, active: boolean, locked = '', color = '') =>
+      `<button class="card ${active ? 'on' : ''} ${locked ? 'locked' : ''}" data-k="${key}" ${locked ? `data-lock="${locked}"` : ''} ${color ? `style="--zc:${color}"` : ''}>${locked ? icon('lock', 22) : icon(ic, 24)}<b>${name}</b><small>${locked || sub}</small></button>`;
+    const t = g.tool;
+    let html = '';
+    if (g.tool.kind === 'bulldoze' && !this.cat) html = `<div class="trow"><div class="tinfo">${icon('bulldoze')} <b>Abriss</b> – tippe oder ziehe über Straßen, Gebäude, Deko und Bäume. 50 % der Baukosten zurück.</div></div>`;
+    else if (this.cat === 'roads') html = `<div class="trow">${[1, 2, 3, 4].map((r) => card('r' + r, r === 4 ? 'street' : 'road', ROADS[r].name, `${ROADS[r].cost} €/Feld`, t.kind === 'road' && t.road === r, c.roadUnlocked(r) ? '' : `ab ${UNLOCK_ROAD[r]} Einw.`)).join('')}</div>`;
+    else if (this.cat === 'zones') html = `<div class="trow">${[1, 2, 3, 4, 5, 0].map((z) => card('z' + z, ZONE_ICON[z], z ? ZONE_NAMES[z] : 'Entfernen', z ? `Nachfrage ${c.st.demand[z]}` : 'Zonen löschen', t.kind === 'zone' && t.zone === z, z && !c.zoneUnlocked(z) ? `ab ${UNLOCK_ZONE[z]} Einw.` : '', z ? '#' + ZONE_COLORS[z].toString(16).padStart(6, '0') : '')).join('')}</div>`;
+    else if (this.cat === 'supply' || this.cat === 'services') {
+      const cat = this.cat === 'supply' ? 'versorgung' : 'dienste';
+      html = `<div class="trow">${SERVICES.filter((s) => s.cat === cat).map((s) => card('s' + s.id, SVC_ICON[s.id], s.name, eur(s.cost), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}</div>`;
+    } else if (this.cat === 'parks') {
+      html = `<div class="trow">${SERVICES.filter((s) => s.cat === 'parks').map((s) => card('s' + s.id, SVC_ICON[s.id], s.name, eur(s.cost), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}
+        <span class="sep"></span>${PROPS.map((p) => card('p' + p.id, PROP_ICON[p.id], p.name, eur(p.cost), t.kind === 'prop' && t.id === p.id)).join('')}</div>`;
+    } else if (this.cat === 'terrain') {
+      const tm: [string, string, string][] = [['raise', 'mountainUp', 'Anheben'], ['lower', 'mountainDown', 'Absenken'], ['smooth', 'smooth', 'Glätten'], ['flatten', 'flat', 'Ebnen'], ['water', 'wave', 'Gewässer']];
+      html = `<div class="trow">${tm.map(([m, ic, n]) => card('t' + m, ic, n, m === 'water' ? 'See/Kanal graben' : 'Gedrückt halten', t.kind === 'terra' && t.mode === m)).join('')}
+        <span class="sep"></span>${card('tree+', 'tree', 'Bäume pflanzen', '20 €/Baum', t.kind === 'trees' && t.add)}${card('tree-', 'erase', 'Bäume roden', 'kostenlos', t.kind === 'trees' && !t.add)}</div>
+        <div class="trow small"><label>Pinselgröße <input type="range" id="brush" min="1" max="8" step="1" value="${this.brush}"></label><span id="brushv">${this.brush * CELL * 2} m</span></div>`;
+    } else if (this.cat === 'info') {
+      html = `<div class="trow">${INFO_VIEWS.map((v) => `<button class="chip ${g.info === v.id ? 'on' : ''}" data-info="${v.id}">${v.name}</button>`).join('')}</div>`;
+    }
+    if ((t.kind === 'svc' || t.kind === 'prop') && html) html += `<div class="trow small"><button class="chip" id="rotbtn">${icon('rotate', 16)} Drehen (R)</button><span class="muted">${t.kind === 'svc' ? SVC[t.id].desc : PROPS.find((p) => p.id === t.id)!.desc}</span></div>`;
+    if (t.kind === 'road') html += `<div class="trow small"><span class="muted">${ROADS[t.road].desc}. Ziehen: Start → Ende. Über Wasser entstehen Brücken.</span></div>`;
+    if (t.kind === 'zone') html += `<div class="trow small"><span class="muted">${t.zone ? 'Rechteck aufziehen – Zonen bis 4 Felder neben Straßen. Gebäude wachsen bei Nachfrage.' : 'Rechteck aufziehen, um Zonen und ihre Gebäude zu entfernen.'}</span></div>`;
+    tray.innerHTML = html;
+    tray.classList.toggle('open', !!html);
+    tray.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.onclick = () => {
+      if (b.dataset.lock) { this.toast(`Gesperrt – ${b.dataset.lock.replace('ab', 'wird ab')} freigeschaltet`, 'info'); return; }
+      const k = b.dataset.k!;
+      let tool: Tool = { kind: 'inspect' };
+      if (k[0] === 'r') tool = { kind: 'road', road: +k.slice(1) };
+      else if (k[0] === 'z') tool = { kind: 'zone', zone: +k.slice(1) };
+      else if (k[0] === 's') tool = { kind: 'svc', id: k.slice(1), rot: 0 };
+      else if (k[0] === 'p') tool = { kind: 'prop', id: k.slice(1), rot: 0 };
+      else if (k === 'tree+' || k === 'tree-') tool = { kind: 'trees', add: k === 'tree+', size: this.brush };
+      else if (k[0] === 't') tool = { kind: 'terra', mode: k.slice(1) as 'raise', size: this.brush };
+      const cur = g.tool;
+      if (JSON.stringify({ ...cur, rot: 0 }) === JSON.stringify({ ...tool, rot: 0 })) tool = { kind: 'inspect' };
+      g.setTool(tool);
+      this.renderTray();
+    });
+    tray.querySelectorAll<HTMLButtonElement>('[data-info]').forEach((b) => b.onclick = () => { g.setInfo(g.info === b.dataset.info ? '' : b.dataset.info as InfoView); this.renderTray(); });
+    const br = $<HTMLInputElement>('#brush', tray);
+    if (br) br.oninput = () => { this.brush = +br.value; $('#brushv', tray).textContent = `${this.brush * CELL * 2} m`; const tt = g.tool; if (tt.kind === 'terra' || tt.kind === 'trees') tt.size = this.brush; };
+    const rb = $('#rotbtn', tray); if (rb) rb.onclick = () => g.rotateTool();
+  }
+
+  setHint(text: string, ok: boolean) { const e = $('#hint', this.root); e.textContent = text; e.className = 'hint' + (text ? ' show' : '') + (ok ? '' : ' bad'); }
+
+  // ------------------------------------------------------------------ top bar refresh (every sim day)
+  refresh() {
+    const g = this.g, c = g.c, st = c.st;
+    $('#s-money', this.root).textContent = c.sandbox ? '∞ Sandbox' : eur(c.money);
+    $('#s-money', this.root).classList.toggle('neg', !c.sandbox && c.money < 0);
+    const flow = st.incomeM - st.expenseM;
+    $('#s-flow', this.root).textContent = `${flow >= 0 ? '+' : ''}${eur(flow)}/Monat`;
+    $('#s-flow', this.root).className = flow >= 0 ? 'pos' : 'neg';
+    $('#s-pop', this.root).textContent = num(st.pop);
+    $('#s-happy', this.root).textContent = st.happy + ' %';
+    $('#s-date', this.root).textContent = c.dateString();
+    for (let z = 1; z <= 4; z++) { const v = st.demand[z]; const e = $('#d' + z, this.root); e.style.height = Math.abs(v) / 2 + '%'; e.classList.toggle('neg', v < 0); }
+    this.root.querySelectorAll<HTMLElement>('[data-sp]').forEach((b) => b.classList.toggle('on', +b.dataset.sp! === g.speed));
+    // notices → toasts
+    const fresh = c.notices.filter((n) => n.id > this.lastNotice);
+    for (const n of fresh.slice(-3)) this.toast(n.text, n.kind);
+    if (c.notices.length) this.lastNotice = c.notices[c.notices.length - 1].id;
+    const badge = $('#nbadge', this.root); badge.textContent = c.notices.filter((n) => c.day - n.day < 30).length ? '•' : '';
+    if (this.panel && this.panel !== 'menu' && this.panel !== 'saves') this.renderPanel();
+    if (this.cat === 'zones') this.renderTray();
+  }
+  /** called every frame (cheap) */
+  tickClock() {
+    const c = this.g.c;
+    const hh = Math.floor(c.tod), mm = Math.floor((c.tod - hh) * 60);
+    $('#s-time', this.root).textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${SEASONS[c.season]}`;
+  }
+
+  toast(text: string, kind: 'info' | 'good' | 'warn' | 'bad' = 'info') {
+    if (!text) return;
+    const t = h(`<div class="toast ${kind}">${text}</div>`);
+    this.toastBox.appendChild(t);
+    while (this.toastBox.children.length > 4) this.toastBox.firstElementChild!.remove();
+    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, 4200);
+  }
+
+  // ------------------------------------------------------------------ panels
+  openPanel(p: string) {
+    this.panel = p;
+    if (p !== 'inspect' && this.g.selected) this.g.select(null);
+    this.renderPanel();
+  }
+  select(s: Selection | null) {
+    if (s) { this.panel = 'inspect'; this.renderPanel(); }
+    else if (this.panel === 'inspect') { this.panel = ''; this.renderPanel(); }
+  }
+  renderPanel() {
+    const el = $('#panel', this.root);
+    const p = this.panel;
+    el.classList.toggle('open', !!p);
+    if (!p) { el.innerHTML = ''; return; }
+    const head = (title: string, ic: string) => `<header>${icon(ic)}<h2>${title}</h2><button class="x" data-close>${icon('close')}</button></header>`;
+    let body = '';
+    if (p === 'inspect') body = this.inspectHtml();
+    else if (p === 'budget') body = head('Wirtschaft & Budget', 'money') + this.budgetHtml();
+    else if (p === 'stats') body = head('Statistik', 'chart') + this.statsHtml();
+    else if (p === 'milestones') body = head('Meilensteine', 'trophy') + this.milestonesHtml();
+    else if (p === 'notices') body = head('Meldungen', 'bell') + this.noticesHtml();
+    else if (p === 'menu') body = head('Menü', 'menu') + this.menuHtml();
+    else if (p === 'saves') body = head('Speichern', 'save') + `<div id="slots">Lade …</div>`;
+    else if (p === 'wishes') body = head('Fan-Wünsche & Roadmap', 'heart') + wishesHtml();
+    // keep slider focus while dragging
+    const active = document.activeElement as HTMLInputElement | null;
+    if (active && el.contains(active) && active.type === 'range') return;
+    el.innerHTML = body;
+    el.querySelectorAll<HTMLElement>('[data-close]').forEach((b) => b.onclick = () => { this.panel = ''; this.g.select(null); this.renderPanel(); });
+    this.bindPanel(el);
+    if (p === 'stats') this.drawChart(el);
+    if (p === 'saves') this.renderSlots(el, 'save');
+  }
+
+  private inspectHtml(): string {
+    const g = this.g, s = g.selected, c = g.c, f = g.sim.f;
+    if (!s) return '';
+    const close = `<button class="x" data-close>${icon('close')}</button>`;
+    if (s.kind === 'building') {
+      const b = s.b, i = b.z * N + b.x;
+      if (b.kind === 'svc') {
+        const d = SVC[b.svc];
+        const eff = d.effect === 'power' ? `Liefert ${d.amount} MW Strom` : d.effect === 'water' ? `Liefert ${d.amount} m³ Wasser/Tag` : `Wirkt im Umkreis von ${d.radius * CELL} m`;
+        return `<header>${icon(SVC_ICON[b.svc])}<h2>${d.name}</h2>${close}</header>
+          <p class="muted">${d.desc}</p>
+          <div class="kv"><span>Wirkung</span><b>${eff}</b></div>
+          <div class="kv"><span>Unterhalt</span><b>${eur(d.upkeep * c.serviceBudget / 100)}/Monat</b></div>
+          <div class="kv"><span>Arbeitsplätze</span><b>${d.jobs}</b></div>
+          <div class="kv"><span>Gebaut</span><b>Tag ${b.born}</b></div>
+          <button class="btn danger" id="demolish">${icon('bulldoze', 16)} Abreißen (+${eur(d.cost * 0.4)})</button>`;
+      }
+      const cap = ZONE_CAP[b.type][b.level];
+      const res = b.type === Zone.Res;
+      const why = b.why.map(([k, v]) => `<div class="why"><span>${k}</span><i style="--w:${Math.min(100, Math.abs(v) * 2)}%" class="${v < 0 ? 'neg' : ''}"></i><b>${v > 0 ? '+' : ''}${v}</b></div>`).join('');
+      const name = b.type === Zone.Farm ? (b.variant === 1 ? 'Bauernhof' : 'Feld') : `${ZONE_NAMES[b.type]} · Stufe ${b.level}`;
+      return `<header>${icon(ZONE_ICON[b.type])}<h2>${name}</h2>${close}</header>
+        ${b.abandoned ? `<div class="alert bad">Verlassen – wird in ${Math.max(0, 40 - b.abandonDays)} Tagen abgerissen, falls sich nichts bessert</div>` : ''}
+        <div class="kv"><span>${res ? 'Bewohner' : 'Arbeitsplätze'}</span><b>${b.occ} / ${cap}</b></div>
+        <div class="kv"><span>Strom</span><b class="${b.powered ? 'pos' : 'neg'}">${b.powered ? 'versorgt' : 'fehlt'}</b></div>
+        <div class="kv"><span>Wasser</span><b class="${b.watered ? 'pos' : 'neg'}">${b.watered ? 'versorgt' : 'fehlt'}</b></div>
+        <div class="kv"><span>Grundstückswert</span><b>${Math.round(f.land[i])}</b></div>
+        <div class="kv"><span>Zufriedenheit</span><b>${Math.round(b.happy)} %</b></div>
+        <h3>Warum? – alle Einflüsse</h3>${why || '<p class="muted">Wird am nächsten Tag berechnet.</p>'}
+        ${b.level < 3 && b.type !== Zone.Farm ? `<p class="muted small">Nächste Stufe: Zufriedenheit ≥ ${[0, 55, 68][b.level]} %, Grundstückswert ≥ ${[0, 30, 52][b.level]}, Strom + Wasser${b.level === 2 ? ', Feuerwehr' + (res ? ' und Schule' : '') + ' in der Nähe' : ''}.</p>` : ''}
+        <button class="btn danger" id="demolish">${icon('bulldoze', 16)} Abreißen</button>`;
+    }
+    if (s.kind === 'road') {
+      const r = ROADS[c.road[s.z * N + s.x]];
+      const load = g.traffic.load[s.z * N + s.x];
+      return `<header>${icon('road')}<h2>${r.name}</h2>${close}</header><p class="muted">${r.desc}</p>
+        <div class="kv"><span>Kapazität</span><b>${r.capacity || '–'} Fahrzeuge/Feld</b></div><div class="kv"><span>Tempo</span><b>${Math.round(r.speed * 3.6)} km/h</b></div>
+        <div class="kv"><span>Verkehr aktuell</span><b>${load.toFixed(1)}</b></div><div class="kv"><span>Unterhalt</span><b>${eur(r.upkeep)}/Monat</b></div>
+        <div class="kv"><span>Brücke</span><b>${c.t.isWater(s.x, s.z) ? 'ja' : 'nein'}</b></div>`;
+    }
+    const i = s.z * N + s.x, t = c.t;
+    return `<header>${icon('terrain')}<h2>Gelände</h2>${close}</header>
+      <div class="kv"><span>Höhe</span><b>${t.cellAvg(s.x, s.z).toFixed(1)} m</b></div>
+      <div class="kv"><span>Steigung</span><b>${t.slope(s.x, s.z).toFixed(1)} m</b></div>
+      <div class="kv"><span>Klima</span><b>${t.temp[i] < 0.3 ? 'alpin' : t.temp[i] < 0.55 ? 'gemäßigt' : 'warm'}, ${t.moist[i] < 0.4 ? 'trocken' : t.moist[i] > 0.65 ? 'feucht' : 'normal'}</b></div>
+      <div class="kv"><span>Grundstückswert</span><b>${Math.round(f.land[i])}</b></div>
+      <div class="kv"><span>Zone</span><b>${ZONE_NAMES[c.zone[i]] || '–'}</b></div>
+      <div class="kv"><span>Bäume</span><b>${t.trees[i]}</b></div>
+      ${c.acc[i] > 4 && !t.isWater(s.x, s.z) ? '<p class="muted small">Zu weit von einer Straße entfernt, um Zonen auszuweisen.</p>' : ''}`;
+  }
+
+  private budgetHtml(): string {
+    const c = this.g.c, st = c.st, ib = st.incomeBy, eb = st.expenseBy;
+    const row = (k: string, v: number, neg = false) => `<div class="kv"><span>${k}</span><b class="${neg ? 'neg' : 'pos'}">${neg ? '−' : '+'}${eur(v)}</b></div>`;
+    const taxes = [1, 2, 3, 4, 5].map((z) => `<div class="slider"><span>${ZONE_NAMES[z]}</span><input type="range" min="1" max="29" value="${c.taxes[z]}" data-tax="${z}"><b>${c.taxes[z]} %</b></div>`).join('');
+    const loans = c.loans.map((l, i) => `<div class="loan"><span>${eur(l.amount)} · ${(l.rate * 100).toFixed(0)} % · noch ${l.left} Monate · ${eur(l.payment)}/Monat</span><button class="chip" data-repay="${i}">Tilgen (${eur(this.g.sim.remaining(l))})</button></div>`).join('');
+    return `${c.sandbox ? '<div class="alert">Sandbox: unbegrenztes Geld – die Zahlen zeigen, wie sich deine Stadt rechnen würde.</div>' : ''}
+      <h3>Einnahmen pro Monat</h3>${row('Wohnen', ib.res)}${row('Gewerbe', ib.com)}${row('Industrie', ib.ind)}${row('Büro', ib.office)}${row('Landwirtschaft', ib.farm)}
+      <h3>Ausgaben pro Monat</h3>${row('Straßen', eb.roads, true)}${row('Dienste & Versorgung', eb.services, true)}${row('Kredite', eb.loans, true)}
+      <div class="kv total"><span>Saldo</span><b class="${st.incomeM - st.expenseM >= 0 ? 'pos' : 'neg'}">${eur(st.incomeM - st.expenseM)}</b></div>
+      <h3>Steuern</h3>${taxes}<p class="muted small">Über 9 % sinken Nachfrage und Zufriedenheit, darunter steigen sie.</p>
+      <h3>Budget der Dienste</h3><div class="slider"><span>Finanzierung</span><input type="range" min="50" max="150" step="5" value="${c.serviceBudget}" id="svcbud"><b>${c.serviceBudget} %</b></div>
+      <p class="muted small">Mehr Budget = größere Reichweite und mehr Leistung, aber höhere Kosten.</p>
+      <h3>Kredite</h3>${loans || '<p class="muted small">Keine laufenden Kredite.</p>'}
+      ${c.sandbox ? '' : `<div class="trow wrap">${LOANS.map((l, i) => `<button class="chip" data-loan="${i}" ${c.loans.length >= 3 ? 'disabled' : ''}>${eur(l.amount)} · ${(l.rate * 100).toFixed(0)} % · ${l.months / 12} J.</button>`).join('')}</div>`}`;
+  }
+
+  private statsHtml(): string {
+    const c = this.g.c, st = c.st;
+    const bar = (label: string, use: number, cap: number, unit: string) => {
+      const p = cap > 0 ? Math.min(100, (use / cap) * 100) : use > 0 ? 100 : 0;
+      return `<div class="meter"><span>${label}</span><div><i style="width:${p}%" class="${p > 95 ? 'neg' : p > 80 ? 'warn' : ''}"></i></div><b>${use.toFixed(unit === 'MW' ? 1 : 0)} / ${cap.toFixed(0)} ${unit}</b></div>`;
+    };
+    const kids = Math.round(st.pop * 0.18), seniors = Math.round(st.pop * 0.14), students = Math.round(st.pop * 0.13);
+    return `<div class="grid2">
+        <div class="tile"><small>Einwohner</small><b>${num(st.pop)}</b></div><div class="tile"><small>Arbeitsplätze</small><b>${num(st.jobs)}</b></div>
+        <div class="tile"><small>Arbeitslosigkeit</small><b>${(st.unemployment * 100).toFixed(1)} %</b></div><div class="tile"><small>Zufriedenheit</small><b>${st.happy} %</b></div>
+        <div class="tile"><small>Verkehrsfluss</small><b>${st.trafficFlow} %</b></div><div class="tile"><small>Fahrzeuge</small><b>${st.cars}</b></div>
+      </div>
+      <h3>Versorgung</h3>${bar('Strom', st.powerUse, st.powerCap, 'MW')}${bar('Wasser', st.waterUse, st.waterCap, 'm³')}
+      <h3>Altersgruppen</h3><div class="kv"><span>Kinder</span><b>${num(kids)}</b></div><div class="kv"><span>Schüler & Studierende</span><b>${num(students)}</b></div><div class="kv"><span>Erwerbstätige</span><b>${num(st.workers)}</b></div><div class="kv"><span>Senioren</span><b>${num(seniors)}</b></div>
+      <h3>Verlauf</h3><canvas id="chart" width="560" height="220"></canvas><div class="legend"><i style="--c:#38bdf8"></i>Einwohner <i style="--c:#fbbf24"></i>Geld <i style="--c:#4ade80"></i>Zufriedenheit</div>`;
+  }
+  private drawChart(el: HTMLElement) {
+    const cv = $<HTMLCanvasElement>('#chart', el); if (!cv) return;
+    const ctx = cv.getContext('2d')!, hst = this.g.c.st.history, W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)'; for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(0, H * k / 4); ctx.lineTo(W, H * k / 4); ctx.stroke(); }
+    if (hst.length < 2) { ctx.fillStyle = '#94a3b8'; ctx.font = '14px system-ui'; ctx.fillText('Daten werden gesammelt …', 16, H / 2); return; }
+    const line = (vals: number[], col: string) => {
+      const mn = Math.min(0, ...vals), mx = Math.max(1, ...vals);
+      ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath();
+      vals.forEach((v, i) => { const x = (i / (vals.length - 1)) * W, y = H - 8 - ((v - mn) / (mx - mn)) * (H - 16); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      ctx.stroke();
+    };
+    line(hst.map((x) => x.pop), '#38bdf8'); if (!this.g.c.sandbox) line(hst.map((x) => x.money), '#fbbf24'); line(hst.map((x) => x.happy), '#4ade80');
+  }
+
+  private milestonesHtml(): string {
+    const c = this.g.c;
+    return MILESTONES.map((m, i) => {
+      const done = i < c.milestone, p = Math.min(100, (c.st.pop / m.pop) * 100);
+      return `<div class="ms ${done ? 'done' : ''}">${icon(done ? 'check' : 'star')}<div><b>${m.name}</b><small>${num(m.pop)} Einwohner · +${eur(m.bonus)} · ${m.unlocks}</small>${done ? '' : `<div class="prog"><i style="width:${p}%"></i></div>`}</div></div>`;
+    }).join('') + (c.sandbox ? '<p class="muted small">Sandbox: alles ist freigeschaltet.</p>' : '');
+  }
+  private noticesHtml(): string {
+    const c = this.g.c;
+    const list = c.notices.slice().reverse();
+    return list.length ? list.map((n) => `<div class="notice ${n.kind}"><small>Tag ${n.day}</small>${n.text}</div>`).join('') : '<p class="muted">Noch keine Meldungen.</p>';
+  }
+  private menuHtml(): string {
+    const q = this.g.sc.quality;
+    return `<div class="col">
+      <button class="btn" data-m="save">${icon('save', 16)} Speichern</button>
+      <button class="btn" data-m="load">${icon('update', 16)} Laden</button>
+      <h3>Grafik</h3><div class="trow wrap">${(['niedrig', 'mittel', 'hoch', 'ultra'] as Quality[]).map((k) => `<button class="chip ${q === k ? 'on' : ''}" data-q="${k}">${k}</button>`).join('')}</div>
+      <h3>Stadt</h3><div class="slider"><span>Name</span><input type="text" id="cityname" value="${this.g.c.name.replace(/"/g, '&quot;')}" maxlength="28"></div>
+      <button class="btn" data-m="wishes">${icon('heart', 16)} Fan-Wünsche & Roadmap</button>
+      ${platform.android ? `<button class="btn" data-m="update">${icon('update', 16)} Nach Updates suchen</button>` : ''}
+      <button class="btn" data-m="main">${icon('home', 16)} Hauptmenü (speichert automatisch)</button>
+      <p class="muted small">Version ${GAME_VERSION} · Steuerung: WASD/Pfeile bewegen, Q/E drehen, R/F neigen, Mausrad zoomen, Leertaste Pause, 1–3 Tempo, B Abriss, Esc Abbrechen. Touch: 1 Finger ziehen/bauen, 2 Finger schieben/zoomen/drehen, 3 Finger neigen.</p>
+    </div>`;
+  }
+
+  private bindPanel(el: HTMLElement) {
+    const g = this.g, c = g.c;
+    el.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((i) => i.oninput = () => { c.taxes[+i.dataset.tax!] = +i.value; i.nextElementSibling!.textContent = i.value + ' %'; });
+    el.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((i) => i.onchange = () => this.renderPanel());
+    const sb = $<HTMLInputElement>('#svcbud', el); if (sb) { sb.oninput = () => { c.serviceBudget = +sb.value; sb.nextElementSibling!.textContent = sb.value + ' %'; }; sb.onchange = () => { g.sim.updateFields(true); this.renderPanel(); }; }
+    el.querySelectorAll<HTMLButtonElement>('[data-loan]').forEach((b) => b.onclick = () => { if (g.sim.takeLoan(+b.dataset.loan!)) { this.refresh(); this.renderPanel(); } });
+    el.querySelectorAll<HTMLButtonElement>('[data-repay]').forEach((b) => b.onclick = () => { if (g.sim.repayLoan(+b.dataset.repay!)) { this.refresh(); this.renderPanel(); } else this.toast('Nicht genug Geld zum Tilgen', 'warn'); });
+    const dm = $('#demolish', el);
+    if (dm && g.selected?.kind === 'building') dm.onclick = () => {
+      const b = (g.selected as { b: { x: number; z: number } }).b;
+      c.bulldozeCell(b.x, b.z); g.traffic.roadsChanged(); g.sim.updateFields(true); g.select(null); this.refresh();
+    };
+    el.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => b.onclick = () => { g.sc.setQuality(b.dataset.q as Quality); saveSetting('quality', b.dataset.q); this.renderPanel(); });
+    const cn = $<HTMLInputElement>('#cityname', el); if (cn) cn.onchange = () => { c.name = cn.value.trim() || c.name; };
+    el.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) => b.onclick = async () => {
+      const m = b.dataset.m;
+      if (m === 'save') { this.panel = 'saves'; this.renderPanel(); }
+      else if (m === 'load') { this.panel = 'saves'; this.renderPanel(); this.renderSlots($('#panel', this.root), 'load'); }
+      else if (m === 'wishes') { this.panel = 'wishes'; this.renderPanel(); }
+      else if (m === 'update') { platform.checkUpdate(); this.toast('Suche nach Updates …'); }
+      else if (m === 'main') { await saveGame(g, 'auto'); this.panel = ''; this.renderPanel(); this.onMainMenu(); }
+    });
+  }
+
+  async renderSlots(el: HTMLElement, mode: 'save' | 'load') {
+    const box = $('#slots', el); if (!box) return;
+    const metas = await listSaves();
+    const g = this.g;
+    el.querySelector('h2')!.textContent = mode === 'save' ? 'Speichern' : 'Laden';
+    box.innerHTML = SLOTS.filter((s) => mode === 'load' || s !== 'auto').map((s) => {
+      const m = metas.find((x) => x.slot === s);
+      return `<button class="slot" data-slot="${s}" ${mode === 'load' && !m ? 'disabled' : ''}><b>${SLOT_NAMES[s]}</b><small>${m ? `${m.name} · ${num(m.pop)} Einw. · ${m.date} · ${new Date(m.saved).toLocaleString('de-DE')}` : 'leer'}</small></button>`;
+    }).join('');
+    box.querySelectorAll<HTMLButtonElement>('[data-slot]').forEach((b) => b.onclick = async () => {
+      const s = b.dataset.slot as Slot;
+      if (mode === 'save') { await saveGame(g, s); this.toast(`${SLOT_NAMES[s]} gespeichert`, 'good'); this.renderSlots(el, 'save'); }
+      else { if (await loadGame(g, s)) { this.toast(`${SLOT_NAMES[s]} geladen`, 'good'); this.lastNotice = g.c.noticeId; this.panel = ''; this.renderPanel(); this.refresh(); this.renderTray(); } }
+    });
+  }
+
+  photo(on: boolean) {
+    const g = this.g;
+    g.photo = on;
+    this.root.classList.toggle('photomode', on);
+    if (on) { g.setTool({ kind: 'inspect' }); g.setInfo(''); this.cat = ''; this.renderTray(); this.panel = ''; this.renderPanel(); g.setSpeed(0); $<HTMLInputElement>('#ph-tod', this.root).value = String(g.c.tod); }
+    else { g.cam.orbit = 0; $<HTMLInputElement>('#ph-orbit', this.root).value = '0'; g.setSpeed(g.lastSpeed || 1); }
+    this.refresh();
+  }
+}
+
+export function wishesHtml(): string {
+  return `<p class="muted small">Gesammelt aus Foren, Steam und Reddit zu Cities: Skylines 1 & 2, Planet Coaster 1 & 2, Planet Zoo und Co.</p>` +
+    FAN_WISHES.map((w) => `<div class="wish ${w.status}">${icon(w.status === 'drin' ? 'check' : 'star', 16)}<span>${w.wish}</span><em>${w.status === 'drin' ? 'im Spiel' : w.phase}</em></div>`).join('');
+}
+export function patchHtml(): string {
+  return PATCHNOTES.map((p) => `<article><h3>v${p.version} – ${p.title}</h3><small>${p.date}</small><ul>${p.items.map((i) => `<li>${i}</li>`).join('')}</ul></article>`).join('');
+}
