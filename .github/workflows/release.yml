@@ -1,30 +1,52 @@
-# Live-Update: baut dist/index.html + manifest.json und lädt sie ins Release "live".
-# Die Android-App holt sich neue Versionen beim Start und alle 10 Minuten automatisch (SHA-256-geprüft).
-# Auslösen: bei jedem Push auf main, der src/ ändert – oder manuell.
+# Live-Update: baut Spiel + Launcher und veröffentlicht sie im Release "live".
+# Android- und Windows-App holen sich neue Versionen beim Start und alle 10 Minuten automatisch
+# (SHA-256-geprüft, mit automatischem Rollback, falls eine neue Version nicht startet).
+# Auslösen: jeder Push auf main, der src/ ändert – oder manuell über "Run workflow".
 name: Live-Update
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/**', 'build.mjs', '.github/workflows/release.yml']
+    paths: ['src/**', 'build.mjs', 'PATCHNOTES_*.md', '.github/workflows/release.yml']
 permissions:
   contents: write
+concurrency: { group: live-update, cancel-in-progress: false }
 jobs:
   live:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: npm ci
-      - run: npx tsc --noEmit -p .
+      - name: Typprüfung
+        run: npx tsc --noEmit -p .
+      - name: Simulationstest (2 Spieljahre)
+        run: npx esbuild tests/sim.test.ts --bundle --platform=node --format=esm --outfile=.test/sim.mjs --log-level=warning && node .test/sim.mjs | tail -2
       - run: node build.mjs
-      - name: Live-Release aktualisieren
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Versionsnummer prüfen
         run: |
           VER=$(node -p "require('./dist/manifest.json').version")
-          gh release view live >/dev/null 2>&1 || gh release create live --prerelease --title "Live-Updates" --notes "Wird automatisch aktualisiert. Hier holt sich die App neue Versionen."
-          gh release upload live dist/index.html dist/launcher.html dist/manifest.json --clobber
-          gh release edit live --notes "Aktuelle Live-Version: $VER"
-          echo "Live-Version $VER veröffentlicht" >> $GITHUB_STEP_SUMMARY
+          OLD=$(gh release download live -p manifest.json -O - 2>/dev/null | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version" 2>/dev/null || echo "0.0.0")
+          echo "Neu: $VER · Live: $OLD"
+          NEWER=$(node -e "const a='$VER'.split('.').map(Number),b='$OLD'.split('.').map(Number);for(let i=0;i<3;i++){if(a[i]!==b[i]){console.log(a[i]>b[i]?1:0);process.exit()}}console.log(0)")
+          if [ "$NEWER" != "1" ]; then
+            echo "::error::Version $VER ist nicht neuer als die Live-Version $OLD – bitte oben in src/data/patchnotes.ts eine neue Version eintragen. Die Apps würden das Update sonst ignorieren."
+            exit 1
+          fi
+          echo "VER=$VER" >> $GITHUB_ENV
+      - name: Live-Release aktualisieren
+        run: |
+          gh release view live >/dev/null 2>&1 || gh release create live --prerelease --title "Live-Updates" --notes "Wird automatisch aktualisiert."
+          FILES="dist/index.html dist/launcher.html"
+          [ -f "PATCHNOTES_v$VER.md" ] && FILES="$FILES PATCHNOTES_v$VER.md"
+          [ -f "PATCHNOTES_v${VER}_BBCode.txt" ] && FILES="$FILES PATCHNOTES_v${VER}_BBCode.txt"
+          gh release upload live $FILES --clobber
+          # the manifest goes last: apps only see the new version once all files are online
+          gh release upload live dist/manifest.json --clobber
+          NOTES="Aktuelle Live-Version: $VER"
+          [ -f "PATCHNOTES_v$VER.md" ] && NOTES="$(cat PATCHNOTES_v$VER.md)"
+          gh release edit live --notes "$NOTES"
+          echo "### Live-Version $VER veröffentlicht" >> $GITHUB_STEP_SUMMARY

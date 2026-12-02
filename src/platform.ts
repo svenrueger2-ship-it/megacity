@@ -1,7 +1,7 @@
 // Bridge to the native shells (Android app, Windows desktop app): live updates, screenshots.
 // In the plain browser everything degrades gracefully.
 
-interface ShellBridge { reloadGame(slot: string): void; quit(): void; checkUpdate(): void; saveImage(b64: string): boolean; appVersion(): string }
+interface ShellBridge { ready?(): void; reloadGame(slot: string): void; quit(): void; checkUpdate(): void; saveImage(b64: string): boolean; appVersion(): string }
 interface DesktopBridge extends ShellBridge { platform: string; toggleFullscreen(): void; onLive(cb: (e: LiveEvent) => void): void; onToast(cb: (t: string) => void): void }
 interface LiveEvent { state: string; version: string; title: string }
 declare global { interface Window { MegacityAndroid?: ShellBridge; MegacityDesktop?: DesktopBridge } }
@@ -14,6 +14,8 @@ export const platform = {
   /** running inside one of our apps (live updates available) */
   get app() { return !!bridge(); },
   get name() { return window.MegacityAndroid ? 'Android' : window.MegacityDesktop ? 'Windows' : 'Browser'; },
+  /** tell the shell the game started fine (confirms a freshly installed live update, else it rolls back) */
+  ready() { try { bridge()?.ready?.(); } catch { /* old shell */ } },
   appVersion(): string { try { return bridge()?.appVersion() || ''; } catch { return ''; } },
   checkUpdate() { try { bridge()?.checkUpdate(); } catch { /* ignore */ } },
   saveImage(dataUrl: string): boolean {

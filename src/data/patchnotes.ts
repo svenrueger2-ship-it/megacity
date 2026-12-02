@@ -4,6 +4,17 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.1.2', date: '02.12.2026', title: 'Sichere Live-Updates',
+    items: [
+      'Automatischer Rollback: startet eine neue Version nicht richtig, kehrt die App von selbst zur letzten funktionierenden Version zurück und überspringt die fehlerhafte',
+      'Update-Ankündigung im Spiel mit 15-Sekunden-Countdown und „Jetzt aktualisieren“ – das Spiel wird vorher automatisch gespeichert',
+      'Neues Fenster „Was ist neu?“ nach jedem Update',
+      'Downloads werden bei Verbindungsfehlern automatisch wiederholt',
+      'Die vorherige Version bleibt als Sicherung auf dem Gerät',
+      'Veröffentlichung geprüft: Typprüfung, Simulationstest und Versionsprüfung laufen vor jedem Live-Update',
+    ],
+  },
+  {
     version: '0.1.1', date: '02.12.2026', title: 'PC-Version mit Launcher',
     items: [
       'Neu: Windows-Version (Installer und portable .exe) mit eigenem Launcher',

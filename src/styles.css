@@ -205,3 +205,12 @@ input[type=range] { accent-color: var(--ac); width: 140px; }
   .seg small { font-size: 10.5px; } .btn.big { margin-top: 8px; padding: 10px; }
 }
 @media (max-width: 700px) { .demand, .stat:nth-of-type(3) { display: none; } #menu { grid-template-columns: 1fr; overflow: auto; } .mright { display: none; } }
+
+/* live update banner + what's new */
+.updbar { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px;
+  background: linear-gradient(120deg, rgba(8,145,178,.95), rgba(14,116,144,.95)); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); font-size: 13.5px; font-weight: 600; max-width: 92vw; }
+.updbar button { background: #fff; color: #0e7490; padding: 8px 14px; border-radius: 9px; font-weight: 800; white-space: nowrap; }
+.whatsnew { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(3,7,15,.6); backdrop-filter: blur(4px); }
+.wncard { width: min(560px, 92vw); max-height: 86vh; display: flex; flex-direction: column; background: rgba(12,18,28,.96); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+.wncard h2 { display: flex; gap: 10px; align-items: center; margin: 0 0 10px; } .wncard h2 .ic { color: var(--ac2); }
+.wnbody { overflow-y: auto; font-size: 13.5px; } .wnbody h3 { margin: 10px 0 4px; font-size: 15px; } .wnbody li { margin: 4px 0; color: #cbd5e1; }

@@ -16,6 +16,9 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 const SHELL_API = 1;
 const REPO = 'svenrueger2-ship-it/megacity';
 const LIVE = process.env.MEGACITY_LIVE_URL || `https://github.com/${REPO}/releases/download/live/`;
+// single update source: the GitHub release "live"
+const MIRRORS = [LIVE];
+const HEALTH_MS = Number(process.env.MEGACITY_HEALTH_MS) || 45000; // a new version must report "ready" in time, otherwise the previous one is restored
 const SETUP_URL = LIVE + 'MEGACITY-Setup.exe';
 const CHECK_MS = 10 * 60 * 1000;
 
@@ -38,6 +41,9 @@ const broadcast = (ch, d) => { for (const w of BrowserWindow.getAllWindows()) if
 const setLive = (d) => { live = d; broadcast('megacity:live-status', d); };
 
 async function fetchBuf(url, onBytes) {
+  try { return await fetchOnce(url, onBytes); } catch { await new Promise((r) => setTimeout(r, 1500)); return fetchOnce(url, onBytes); }
+}
+async function fetchOnce(url, onBytes) {
   const res = await net.fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const reader = res.body.getReader(), parts = []; let n = 0;
@@ -52,9 +58,11 @@ function liveCheck() {
     const cur = active();
     setLive({ state: 'checking', version: cur.version });
     try {
-      const man = JSON.parse((await fetchBuf(LIVE + 'manifest.json')).toString('utf8'));
+      let man = null, base = LIVE;
+      for (const m of MIRRORS) { try { man = JSON.parse((await fetchBuf(m + 'manifest.json')).toString('utf8')); base = m; break; } catch { /* next mirror */ } }
+      if (!man) throw new Error('offline');
       if ((man.shellApi || 1) > SHELL_API) return setLive({ state: 'needs-app', version: man.version }), live;
-      if (cmpVer(man.version, cur.version) <= 0) return setLive({ state: 'latest', version: cur.version }), live;
+      if (cmpVer(man.version, cur.version) <= 0 || readText(badFile()) === man.version) return setLive({ state: 'latest', version: cur.version }), live;
       const files = FILES.filter((f) => man.files[f]);
       const total = files.reduce((s, f) => s + (man.files[f].size || 0), 0) || 1;
       const tmp = path.join(contentRoot(), `${man.version}.part`), dst = path.join(contentRoot(), man.version);
@@ -63,19 +71,45 @@ function liveCheck() {
       for (const f of FILES) {
         const meta = man.files[f];
         if (!meta) { fs.copyFileSync(path.join(cur.dir, f), path.join(tmp, f)); continue; } // older manifests without launcher
-        const buf = await fetchBuf(LIVE + f, (n) => setLive({ state: 'downloading', version: man.version, percent: Math.min(99, Math.round(((done + n) / total) * 100)) }));
+        const buf = await fetchBuf(base + f, (n) => setLive({ state: 'downloading', version: man.version, percent: Math.min(99, Math.round(((done + n) / total) * 100)) }));
         if (crypto.createHash('sha256').update(buf).digest('hex') !== meta.sha256) throw new Error(`Prüfsumme von ${f} stimmt nicht`);
         fs.writeFileSync(path.join(tmp, f), buf); done += buf.length;
       }
       fs.rmSync(dst, { recursive: true, force: true }); fs.renameSync(tmp, dst);
-      fs.writeFileSync(path.join(contentRoot(), 'current.json'), JSON.stringify({ version: man.version, installedAt: Date.now() }));
-      for (const d of fs.readdirSync(contentRoot())) if (d !== man.version && d !== 'current.json') fs.rmSync(path.join(contentRoot(), d), { recursive: true, force: true });
+      fs.writeFileSync(path.join(contentRoot(), 'current.json'), JSON.stringify({ version: man.version, previous: cur.version, installedAt: Date.now() }));
+      if (man.health) fs.writeFileSync(pendingFile(), man.version);
+      // keep the active and the previous version (rollback), remove older ones
+      const keep = new Set([man.version, cur.version, 'current.json', 'pending.txt', 'bad.txt']);
+      for (const d of fs.readdirSync(contentRoot())) if (!keep.has(d)) fs.rmSync(path.join(contentRoot(), d), { recursive: true, force: true });
       setLive({ state: 'installed', version: man.version, title: man.title || '' });
       if (win && !win.isDestroyed()) win.webContents.send('megacity:live', { state: 'installed', version: man.version, title: man.title || '' });
     } catch (e) { setLive({ state: 'error', version: cur.version, message: String(e?.message || e).slice(0, 160) }); }
     return live;
   })().finally(() => { busy = null; });
   return busy;
+}
+
+const pendingFile = () => path.join(contentRoot(), 'pending.txt');
+const badFile = () => path.join(contentRoot(), 'bad.txt');
+function readText(f) { try { return fs.readFileSync(f, 'utf8').trim() || null; } catch { return null; } }
+let healthTimer = null;
+function armHealth() {
+  clearTimeout(healthTimer);
+  const pend = readText(pendingFile());
+  if (pend && pend === active().version) healthTimer = setTimeout(rollback, HEALTH_MS);
+}
+/** the new version did not start: mark it broken and go back to the previous one */
+function rollback() {
+  const bad = readText(pendingFile()); if (!bad) return;
+  fs.writeFileSync(badFile(), bad); fs.rmSync(pendingFile(), { force: true });
+  let prev = null; try { prev = JSON.parse(fs.readFileSync(path.join(contentRoot(), 'current.json'), 'utf8')).previous; } catch { /* none */ }
+  if (prev && fs.existsSync(path.join(contentRoot(), prev, 'index.html'))) fs.writeFileSync(path.join(contentRoot(), 'current.json'), JSON.stringify({ version: prev, installedAt: Date.now() }));
+  else fs.rmSync(path.join(contentRoot(), 'current.json'), { force: true }); // back to the bundled version
+  fs.rmSync(path.join(contentRoot(), bad), { recursive: true, force: true });
+  setLive({ state: 'latest', version: active().version });
+  dialog.showMessageBox({ type: 'warning', title: 'Update zurückgesetzt', message: `Update ${bad} ist nicht richtig gestartet.`, detail: `MEGACITY nutzt wieder Version ${active().version}. Deine Spielstände sind sicher.` });
+  if (win && !win.isDestroyed()) loadGame('auto');
+  if (launcher && !launcher.isDestroyed()) launcher.loadFile(path.join(active().dir, 'launcher.html'));
 }
 
 function offerNewApp() {
@@ -121,7 +155,7 @@ function createGame({ fullscreen, slot } = {}) {
     else app.quit();
   });
 }
-function loadGame(slot) { win.loadFile(path.join(active().dir, 'index.html'), slot ? { hash: `continue=${encodeURIComponent(slot)}` } : undefined); }
+function loadGame(slot) { armHealth(); win.loadFile(path.join(active().dir, 'index.html'), slot ? { hash: `continue=${encodeURIComponent(slot)}` } : undefined); }
 
 // ------------------------------------------------------------------ launcher bridge
 ipcMain.on('megacity:launch', async (_e, o) => { if (busy) await busy; createGame(o || {}); });
@@ -139,6 +173,7 @@ ipcMain.on('megacity:check', async () => {
   if (r.state === 'needs-app') offerNewApp();
   else if (r.state !== 'installed' && win) win.webContents.send('megacity:toast', r.state === 'latest' ? `MEGACITY ist aktuell (Version ${r.version})` : 'Update-Server nicht erreichbar');
 });
+ipcMain.on('megacity:ready', () => { clearTimeout(healthTimer); fs.rmSync(pendingFile(), { force: true }); });
 ipcMain.on('megacity:version', (e) => { e.returnValue = active().version; });
 ipcMain.on('megacity:fullscreen', () => { if (win) win.setFullScreen(!win.isFullScreen()); });
 ipcMain.on('megacity:save-image', (e, b64) => {

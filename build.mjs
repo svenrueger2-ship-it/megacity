@@ -33,6 +33,6 @@ const title = (readFileSync('src/data/patchnotes.ts', 'utf8').match(/title: '([^
 const shellApi = Number((readFileSync('android/app/src/main/java/de/bakusa/megacity/MainActivity.java', 'utf8').match(/SHELL_API = (\d+)/) || [0, 1])[1]);
 const buf = readFileSync('dist/index.html'), lbuf = readFileSync('dist/launcher.html');
 writeFileSync('dist/version.json', JSON.stringify({ version: ver }));
-writeFileSync('dist/manifest.json', JSON.stringify({ version: ver, title, date: new Date().toISOString().slice(0, 10), shellApi,
+writeFileSync('dist/manifest.json', JSON.stringify({ version: ver, title, health: true, date: new Date().toISOString().slice(0, 10), shellApi,
   files: { 'index.html': { size: buf.length, sha256: createHash('sha256').update(buf).digest('hex') }, 'launcher.html': { size: lbuf.length, sha256: createHash('sha256').update(lbuf).digest('hex') } } }, null, 2));
 console.log('dist/index.html', (buf.length / 1024).toFixed(0) + ' KB', 'launcher', (lbuf.length / 1024).toFixed(0) + ' KB', 'version', ver, 'shellApi', shellApi);

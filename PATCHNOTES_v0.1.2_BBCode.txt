@@ -1,0 +1,25 @@
+[size=150][b]PROJECT MEGACITY – Patch 0.1.2 „Sichere Live-Updates“[/b][/size]
+[i]02.12.2026[/i]
+
+
+[size=125][b][color=#22d3ee]Neu[/color][/b][/size]
+[list]
+[*][b]Automatischer Rollback[/b]: Startet eine neue Version nicht richtig (innerhalb von 45 Sekunden), kehrt die App von selbst zur letzten funktionierenden Version zurück und überspringt die fehlerhafte
+[*][b]Update-Ankündigung[/b] im Spiel mit 15-Sekunden-Countdown und Knopf „Jetzt aktualisieren“ – das Spiel wird vorher automatisch gespeichert
+[*][b]„Was ist neu?“[/b]-Fenster nach jedem Update
+[/list]
+
+
+[size=125][b][color=#22d3ee]Verbessert[/color][/b][/size]
+[list]
+[*]Downloads werden bei Verbindungsfehlern automatisch wiederholt
+[*]Die vorherige Version bleibt als Sicherung auf dem Gerät
+[*]Jede Veröffentlichung wird vorher geprüft: Typprüfung, Simulationstest (2 Spieljahre) und Versionsprüfung
+[*]Das Manifest wird erst hochgeladen, wenn alle Dateien online sind – Apps sehen nie ein halbes Update
+[/list]
+
+
+[size=125][b][color=#22d3ee]Hinweis[/color][/b][/size]
+[list]
+[*]Für den Rollback auf dem Handy einmal die neue APK installieren (Spielstände bleiben erhalten). Ältere Apps bekommen die Updates weiterhin, nur ohne Rollback.
+[/list]

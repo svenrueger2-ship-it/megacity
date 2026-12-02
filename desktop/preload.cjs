@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('MegacityDesktop', {
   platform: 'windows',
   reloadGame: (slot) => ipcRenderer.send('megacity:reload', slot || ''),
   quit: () => ipcRenderer.send('megacity:quit'),
+  ready: () => ipcRenderer.send('megacity:ready'),
   checkUpdate: () => ipcRenderer.send('megacity:check'),
   appVersion: () => ipcRenderer.sendSync('megacity:version'),
   saveImage: (b64) => ipcRenderer.sendSync('megacity:save-image', b64),

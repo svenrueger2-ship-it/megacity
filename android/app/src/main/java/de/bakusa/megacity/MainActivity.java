@@ -61,7 +61,11 @@ public class MainActivity extends Activity {
     static final int SHELL_API = 1;
     static final String REPO = "svenrueger2-ship-it/megacity";
     static final String LIVE = "https://github.com/" + REPO + "/releases/download/live/";
+    /** single update source: the GitHub release "live" */
+    static final String[] MIRRORS = { LIVE };
     static final String APK_URL = LIVE + "MEGACITY-Android.apk";
+    /** a new version must report "ready" within this time, otherwise the previous version is restored */
+    static final long HEALTH_MS = 45000;
     static final String HOST = "appassets.androidplatform.net";
     static final long CHECK_EVERY_MS = 10 * 60 * 1000;
 
@@ -218,7 +222,28 @@ public class MainActivity extends Activity {
         splash.animate().alpha(0f).setDuration(350).withEndAction(new Runnable() { public void run() { splash.setVisibility(View.GONE); } }).start();
     }
 
+    private File prevDir() { return new File(getFilesDir(), "content/live.prev"); }
+    private File pendingFile() { return new File(getFilesDir(), "content/pending.txt"); }
+    private File badFile() { return new File(getFilesDir(), "content/bad.txt"); }
+    private final Runnable healthTimeout = new Runnable() { public void run() { rollback(); } };
+
+    /** the new version did not start: remember it as broken and go back to the previous one */
+    private void rollback() {
+        String bad = readText(pendingFile());
+        if (bad == null || !useLive() || !bad.equals(liveVersion())) return;
+        writeText(badFile(), bad);
+        pendingFile().delete();
+        File broken = new File(getFilesDir(), "content/live.bad"); deleteRec(broken);
+        liveDir().renameTo(broken);
+        if (prevDir().exists()) prevDir().renameTo(liveDir());
+        deleteRec(broken);
+        Toast.makeText(this, "Update " + bad + " ist fehlerhaft – vorherige Version wiederhergestellt", Toast.LENGTH_LONG).show();
+        loadGame("auto");
+    }
+
     private void loadGame(String slot) {
+        ui.removeCallbacks(healthTimeout);
+        if (readText(pendingFile()) != null && useLive()) ui.postDelayed(healthTimeout, HEALTH_MS);
         String url = gameUrl() + (slot != null && !slot.isEmpty() ? "#continue=" + Uri.encode(slot) : "");
         web.loadUrl(url);
     }
@@ -255,22 +280,28 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() { public void run() {
             String installed = null, title = null; boolean ok = false;
             try {
-                JSONObject man = new JSONObject(new String(fetch(LIVE + "manifest.json", null), StandardCharsets.UTF_8));
+                JSONObject man = null; String base = LIVE;
+                for (String m : MIRRORS) {
+                    try { man = new JSONObject(new String(fetch(m + "manifest.json", null), StandardCharsets.UTF_8)); base = m; break; }
+                    catch (Exception ignored) { }
+                }
+                if (man == null) throw new Exception("offline");
                 ok = true;
                 final String ver = man.getString("version");
                 title = man.optString("title", "");
                 remoteShellApi = man.optInt("shellApi", 1);
-                if (cmp(ver, activeVersion()) > 0 && remoteShellApi <= SHELL_API) {
+                if (cmp(ver, activeVersion()) > 0 && remoteShellApi <= SHELL_API && !ver.equals(readText(badFile()))) {
                     JSONObject f = man.getJSONObject("files").getJSONObject("index.html");
                     final int size = f.optInt("size", 1);
-                    byte[] buf = fetch(LIVE + "index.html", new Progress() { public void bytes(long n) { l.progress(ver, Math.min(99, (int) (n * 100L / Math.max(1, size)))); } });
+                    byte[] buf = fetch(base + "index.html", new Progress() { public void bytes(long n) { l.progress(ver, Math.min(99, (int) (n * 100L / Math.max(1, size)))); } });
                     if (!sha256(buf).equalsIgnoreCase(f.getString("sha256"))) throw new Exception("checksum");
                     File tmp = new File(getFilesDir(), "content/live.part"); deleteRec(tmp); tmp.mkdirs();
                     try (FileOutputStream o = new FileOutputStream(new File(tmp, "index.html"))) { o.write(buf); }
                     try (FileOutputStream o = new FileOutputStream(new File(tmp, "version.txt"))) { o.write(ver.getBytes(StandardCharsets.UTF_8)); }
-                    File old = new File(getFilesDir(), "content/live.old"); deleteRec(old);
-                    if (liveDir().exists()) liveDir().renameTo(old);
-                    tmp.renameTo(liveDir()); deleteRec(old);
+                    File prev = prevDir(); deleteRec(prev);
+                    if (liveDir().exists()) liveDir().renameTo(prev);   // keep the previous version for a rollback
+                    tmp.renameTo(liveDir());
+                    if (man.optBoolean("health", false)) writeText(pendingFile(), ver);
                     installed = ver;
                 }
             } catch (Exception ignored) { }
@@ -325,6 +356,8 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        /** the game booted successfully – the installed version is confirmed */
+        @JavascriptInterface public void ready() { ui.post(new Runnable() { public void run() { ui.removeCallbacks(healthTimeout); pendingFile().delete(); } }); }
         @JavascriptInterface public void reloadGame(final String slot) { ui.post(new Runnable() { public void run() { loadGame(slot); } }); }
         @JavascriptInterface public void quit() { ui.post(new Runnable() { public void run() { finish(); } }); }
         @JavascriptInterface public void checkUpdate() { ui.post(new Runnable() { public void run() { backgroundCheck(true); } }); }
@@ -353,6 +386,9 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ helpers
     interface Progress { void bytes(long n); }
     private static byte[] fetch(String url, Progress p) throws Exception {
+        try { return fetchOnce(url, p); } catch (Exception e) { Thread.sleep(1500); return fetchOnce(url, p); }
+    }
+    private static byte[] fetchOnce(String url, Progress p) throws Exception {
         String u = url + "?t=" + System.currentTimeMillis();
         for (int hop = 0; hop < 6; hop++) {
             HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
@@ -371,6 +407,12 @@ public class MainActivity extends Activity {
     private static String sha256(byte[] b) throws Exception {
         byte[] hsh = MessageDigest.getInstance("SHA-256").digest(b);
         StringBuilder sb = new StringBuilder(); for (byte x : hsh) sb.append(String.format("%02x", x)); return sb.toString();
+    }
+    private static String readText(File f) {
+        try (InputStream in = new FileInputStream(f)) { String t = readAll(in).trim(); return t.isEmpty() ? null : t; } catch (Exception e) { return null; }
+    }
+    private static void writeText(File f, String t) {
+        try (FileOutputStream o = new FileOutputStream(f)) { o.write(t.getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) { }
     }
     private static String readAll(InputStream in) throws Exception {
         ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n);

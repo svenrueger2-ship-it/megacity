@@ -4,8 +4,8 @@ import { Game } from './game/game';
 import { Hud, patchHtml, wishesHtml } from './ui/hud';
 import { bindInput } from './ui/input';
 import { MAP_PRESETS, MapPreset } from './world/terrain';
-import { listSaves, loadGame, saveGame, loadSetting, SLOT_NAMES, SaveMeta } from './storage/save';
-import { GAME_VERSION } from './data/patchnotes';
+import { listSaves, loadGame, saveGame, loadSetting, saveSetting, SLOT_NAMES, SaveMeta } from './storage/save';
+import { GAME_VERSION, PATCHNOTES } from './data/patchnotes';
 import { icon } from './ui/icons';
 import { platform } from './platform';
 import { Quality } from './render/scene';
@@ -134,12 +134,39 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && !ga
 
 platform.onToast((t) => hud.toast(t, 'info'));
 // live update from the Android/Windows shell: save, then reload into the same game
-platform.onLive(async (e) => {
+platform.onLive((e) => {
   if (e.state !== 'installed') return;
-  hud.toast(`Update ${e.version} installiert${e.title ? ' – ' + e.title : ''}. Spiel wird gespeichert und neu geladen …`, 'good');
-  if (!game.menuMode) await saveGame(game, 'auto').catch(() => {});
-  setTimeout(() => platform.reload(game.menuMode ? '' : 'auto'), 1800);
+  // announce with a countdown, then save and reload at the same spot
+  document.getElementById('upd')?.remove();
+  const bar = document.createElement('div');
+  bar.id = 'upd'; bar.className = 'updbar';
+  let left = 15;
+  const go = async () => {
+    clearInterval(timer); bar.querySelector('span')!.textContent = 'Spiel wird gespeichert …';
+    if (!game.menuMode) await saveGame(game, 'auto').catch(() => {});
+    platform.reload(game.menuMode ? '' : 'auto');
+  };
+  bar.innerHTML = `${icon('update', 18)}<span></span><button>Jetzt aktualisieren</button>`;
+  const txt = () => { bar.querySelector('span')!.textContent = `Update ${e.version}${e.title ? ' „' + e.title + '“' : ''} ist da – dein Spiel wird gespeichert und in ${left} s neu geladen.`; };
+  txt(); document.getElementById('app')!.appendChild(bar);
+  bar.querySelector('button')!.onclick = go;
+  const timer = setInterval(() => { left--; if (left <= 0) go(); else txt(); }, 1000);
 });
+
+/** "Was ist neu?" after an update */
+async function whatsNew() {
+  const seen = await loadSetting<string>('seenVersion');
+  saveSetting('seenVersion', GAME_VERSION);
+  if (!seen || seen === GAME_VERSION) return;
+  const news = PATCHNOTES.filter((p) => cmpVer(p.version, seen) > 0);
+  if (!news.length) return;
+  const d = document.createElement('div');
+  d.className = 'whatsnew';
+  d.innerHTML = `<div class="wncard"><h2>${icon('star', 22)} Was ist neu?</h2><div class="wnbody">${news.map((p) => `<h3>v${p.version} – ${p.title}</h3><ul>${p.items.map((i) => `<li>${i}</li>`).join('')}</ul>`).join('')}</div><button class="btn big">Weiter</button></div>`;
+  document.getElementById('app')!.appendChild(d);
+  d.querySelector('button')!.onclick = () => d.remove();
+}
+function cmpVer(a: string, b: string) { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0) ? 1 : -1; return 0; }
 
 (async () => {
   const q = await loadSetting<Quality>('quality');
@@ -150,4 +177,6 @@ platform.onLive(async (e) => {
   if (m && await loadGame(game, m[1] as SaveMeta['slot'])) { history.replaceState(null, '', location.pathname); startGame(); hud.toast(`Aktualisiert auf Version ${GAME_VERSION}`, 'good'); }
   else showMenu();
   document.getElementById('boot')?.remove();
+  platform.ready();
+  whatsNew();
 })();
