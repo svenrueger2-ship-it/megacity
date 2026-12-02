@@ -11,7 +11,7 @@ export const GAME_TITLE = 'PROJECT MEGACITY';
 // time: one calendar day passes every DAY_SECONDS real seconds at 1x,
 // the visible day/night cycle lasts CYCLE_SECONDS (like Cities: Skylines, both run independently)
 export const DAY_SECONDS = 4;
-export const CYCLE_SECONDS = 150;
+export const CYCLE_SECONDS = 240;
 export const START_YEAR = 2027;
 
 export const SPEEDS = [0, 1, 2, 4];

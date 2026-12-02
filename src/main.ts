@@ -9,6 +9,7 @@ import { GAME_VERSION, PATCHNOTES } from './data/patchnotes';
 import { icon } from './ui/icons';
 import { platform } from './platform';
 import { Quality } from './render/scene';
+import { audio } from './audio';
 
 const app = document.getElementById('app')!;
 app.innerHTML = '<canvas id="c"></canvas>';
@@ -168,7 +169,14 @@ async function whatsNew() {
 }
 function cmpVer(a: string, b: string) { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0) ? 1 : -1; return 0; }
 
+// audio needs a user gesture
+const unlock = () => audio.start();
+window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
+document.addEventListener('visibilitychange', () => { if (audio.ctx) { if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume(); } });
+
 (async () => {
+  const mv = await loadSetting<number>('musicVol'), sv = await loadSetting<number>('sfxVol');
+  if (mv !== undefined) audio.musicVol = mv; if (sv !== undefined) audio.sfxVol = sv;
   const q = await loadSetting<Quality>('quality');
   if (q) game.sc.setQuality(q);
   else if (/Android|iPhone|iPad/i.test(navigator.userAgent)) game.sc.setQuality('mittel');

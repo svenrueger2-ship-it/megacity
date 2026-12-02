@@ -4,6 +4,20 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.2.0', date: '02.12.2026', title: 'Die Stadt lebt',
+    items: [
+      'Bürger mit eigenem Leben: Name, Alter, Beruf, Wohnung, Arbeitsplatz und Tagesablauf – sie fahren oder gehen zur Arbeit, in die Schule, zum Einkaufen, in den Park und abends nach Hause',
+      'Bürger antippen: Steckbrief mit Tagebuch, „Kamera folgt“ und „Zuhause“',
+      'Fußgänger auf den Gehwegen, Berufsverkehr morgens und abends',
+      '7 Automodelle (Limousine, Kleinwagen, SUV, Kombi, Transporter, Pickup, Taxi) + Lieferwagen',
+      'Autos parken am Ziel am Straßenrand, statt plötzlich zu verschwinden; keine Dauerstaus mehr an Kreuzungen',
+      '92 Gebäudemodelle: 24 Wohnen, 24 Gewerbe, 23 Industrie, 21 Büro – u. a. Fachwerkhaus, Villa, Bungalow, Altbau mit Turm, Rundturm, Café, Tankstelle, Kino, Hotel, Brauerei, Autofabrik, Containerhafen, Rechenzentrum',
+      'Musik: eigene, live erzeugte Musik mit Tag- und Nacht-Stimmung + Soundeffekte beim Bauen und Abreißen (Lautstärke im Menü)',
+      'Entf-Taste: Objekt unter der Maus entfernen (wird rot markiert)',
+      'Längerer Tag-Nacht-Zyklus (4 Minuten bei 1×)',
+    ],
+  },
+  {
     version: '0.1.2', date: '02.12.2026', title: 'Sichere Live-Updates',
     items: [
       'Automatischer Rollback: startet eine neue Version nicht richtig, kehrt die App von selbst zur letzten funktionierenden Version zurück und überspringt die fehlerhafte',

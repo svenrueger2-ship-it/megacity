@@ -99,13 +99,13 @@ export class Geo {
     this.tri([x0, y, z1], [x1, y, z1], t, c, 0); this.tri([x1, y, z1], [x1, y, z0], t, c, 0);
     this.tri([x1, y, z0], [x0, y, z0], t, c, 0); this.tri([x0, y, z0], [x0, y, z1], t, c, 0);
   }
-  cyl(x: number, y: number, z: number, r: number, h: number, color: number, seg = 10, top?: number, r2 = r) {
+  cyl(x: number, y: number, z: number, r: number, h: number, color: number, seg = 10, top?: number, r2 = r, glow = 0) {
     const c = new THREE.Color(color), ct = new THREE.Color(top ?? color);
     for (let i = 0; i < seg; i++) {
       const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
       const p0 = [x + Math.cos(a0) * r, y, z + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, y, z + Math.sin(a1) * r];
       const q0 = [x + Math.cos(a0) * r2, y + h, z + Math.sin(a0) * r2], q1 = [x + Math.cos(a1) * r2, y + h, z + Math.sin(a1) * r2];
-      this.tri(p0, q1, p1, c, 0); this.tri(p0, q0, q1, c, 0);
+      this.tri(p0, q1, p1, c, glow); this.tri(p0, q0, q1, c, glow);
       if (r2 > 0) this.tri([x, y + h, z], q1, q0, ct, 0);
     }
   }

@@ -8,6 +8,8 @@ import { City, DIRS, Building } from './city';
 export interface Car {
   path: Int32Array; k: number; t: number; speed: number; maxSpeed: number; kind: number; color: number;
   x: number; y: number; z: number; yaw: number; wait: number; dest: number; alive: boolean;
+  /** citizen driving (-1 = delivery truck), car model, parking phase */
+  cid: number; model: number; park: number; lane: number; scale: number;
 }
 
 class Heap {
@@ -34,6 +36,7 @@ export class Traffic {
   private spawnAcc = 0;
   flowSamples = 0; flowSum = 100;
   failed = 0;
+  onArrive: ((car: Car) => void) | null = null;
 
   constructor(public c: City) {}
 
@@ -54,6 +57,8 @@ export class Traffic {
     }
   }
 
+  /** cached access road of a building */
+  accessRoadOf(b: Building): number { this.refreshLists(); const a = this.acc.get(b.id); return a === undefined ? this.accessRoad(b) : a; }
   /** road cell in front of a building */
   accessRoad(b: Building): number {
     const c = this.c;
@@ -74,7 +79,7 @@ export class Traffic {
   }
 
   /** A* over car roads; cost prefers fast and empty roads */
-  findPath(from: number, to: number): Int32Array | null {
+  findPath(from: number, to: number, walk = false): Int32Array | null {
     if (from < 0 || to < 0 || from === to) return null;
     const c = this.c, g = this.gScore, came = this.came, st = this.stamp;
     const sn = ++this.stampN;
@@ -88,9 +93,11 @@ export class Traffic {
       const x = cur % N, z = (cur / N) | 0, gc = g[cur];
       for (let d = 0; d < 4; d++) {
         const nx = x + DIRS[d][0], nz = z + DIRS[d][1];
-        if (!c.isCarRoad(nx, nz)) continue;
-        const ni = nz * N + nx, r = ROADS[c.road[ni]];
-        const cost = gc + 13 / r.speed + Math.min(4, this.load[ni] / (r.capacity * 2));
+        if (!c.inside(nx, nz)) continue;
+        const ni = nz * N + nx, rt = c.road[ni];
+        if (walk ? (!rt || rt === 3) : !c.isCarRoad(nx, nz)) continue;
+        const r = ROADS[rt];
+        const cost = walk ? gc + 1 : gc + 13 / r.speed + Math.min(4, this.load[ni] / (r.capacity * 2));
         if (st[ni] === sn && g[ni] <= cost) continue;
         st[ni] = sn; g[ni] = cost; came[ni] = cur;
         h.push(ni, cost + (Math.abs(nx - tx) + Math.abs(nz - tz)) * 0.5);
@@ -112,23 +119,25 @@ export class Traffic {
   private spawn() {
     const L = this.lists, c = this.c, rng = c.rng, h = c.tod;
     if (!L.res.length || !L.work.length) return;
-    let a: Building, b: Building, kind = 0;
-    const morning = h >= 4 && h < 11, evening = h >= 15 && h < 21;
-    const r = rng.next();
-    if (L.ind.length && L.shop.length && r < 0.12) { a = rng.pick(L.ind); b = rng.pick(L.shop); kind = 1; } // delivery truck
-    else if (morning) { a = rng.pick(L.res); b = rng.pick(L.work); }
-    else if (evening) { a = rng.pick(L.work); b = rng.pick(L.res); }
-    else { a = rng.pick(L.res); b = L.shop.length && r < 0.7 ? rng.pick(L.shop) : rng.pick(L.work); if (rng.chance(0.5)) [a, b] = [b, a]; }
+    // citizens drive themselves (Citizens); here only delivery trucks between industry and shops
+    if (!L.ind.length || !L.shop.length) return;
+    const a: Building = rng.pick(L.ind), b: Building = rng.pick(L.shop), kind = 1; void h;
     const ra = this.acc.get(a.id)!, rb = this.acc.get(b.id)!;
     if (ra === rb) return;
     const p = this.findPath(ra, rb);
     if (!p || p.length < 2) { this.failed++; return; }
-    const ms = kind === 1 ? 0.75 : 0.9 + rng.next() * 0.25;
-    const car: Car = { path: p, k: 0, t: 0, speed: 0, maxSpeed: ms, kind, color: kind === 1 ? 0xf1f5f9 : rng.pick(CAR_COLORS),
-      x: 0, y: 0, z: 0, yaw: 0, wait: 0, dest: b.id, alive: true };
+    this.startCar(p, { cid: -1, model: 7, color: rng.pick([0xf1f5f9, 0xffd166, 0xe63946, 0x2a9d8f]), dest: b.id, kind });
+  }
+
+  /** a car starts driving along a path (citizen cars: model 0..6, truck: model 7) */
+  startCar(p: Int32Array, o: { cid: number; model: number; color: number; dest: number; kind?: number }) {
+    const kind = o.kind ?? 0;
+    const car: Car = { path: p, k: 0, t: 0, speed: 0, maxSpeed: kind === 1 ? 0.75 : 0.85 + this.c.rng.next() * 0.3, kind, color: o.color,
+      x: 0, y: 0, z: 0, yaw: 0, wait: 0, dest: o.dest, alive: true, cid: o.cid, model: o.model, park: 0, lane: 0, scale: 1 };
     this.occ[p[0]]++;
     this.cars.push(car);
     this.place(car);
+    return car;
   }
 
   private center(i: number): [number, number] { return [((i % N) + 0.5) * CELL, (((i / N) | 0) + 0.5) * CELL]; }
@@ -146,11 +155,11 @@ export class Traffic {
     let tz = 2 * u * (c1[1] - a0[1]) + 2 * t * (a1[1] - c1[1]);
     const len = Math.hypot(tx, tz) || 1; tx /= len; tz /= len;
     const r = this.c.road[p[k]];
-    const lane = r === 3 ? 2.6 : r === 2 ? 2.4 : 1.6;
+    const lane = (r === 3 ? 2.6 : r === 2 ? 2.4 : 1.6) + car.lane;
     car.x = x - tz * lane; car.z = z + tx * lane;
     car.yaw = Math.atan2(tx, tz);
     const ix = p[k] % N, iz = (p[k] / N) | 0;
-    car.y = this.c.roadDeck(ix, iz) + 0.35;
+    car.y = (this.c.t.isWater(ix, iz) ? this.c.roadDeck(ix, iz) : this.c.t.heightAt(car.x, car.z) + 0.1) + 0.02;
   }
 
   /** dt: real seconds × game speed */
@@ -158,8 +167,9 @@ export class Traffic {
     const c = this.c;
     this.refreshLists();
     // traffic volume target follows population & rush hours
-    const target = Math.min(this.maxCars, Math.round(Math.sqrt(c.st.pop) * 3.2 * Traffic.profile(c.tod) + c.st.pop * 0.012 * Traffic.profile(c.tod)));
-    this.spawnAcc += dt * Math.max(0, target - this.cars.length) * 0.6;
+    const trucks = this.cars.reduce((s, x) => s + (x.kind === 1 ? 1 : 0), 0);
+    const target = Math.min(60, Math.round(Math.sqrt(c.st.pop) * 0.5 * Traffic.profile(c.tod)));
+    this.spawnAcc += dt * Math.max(0, target - trucks) * 0.3;
     let tries = 0;
     while (this.spawnAcc >= 1 && tries++ < 8) { this.spawnAcc -= 1; this.spawn(); }
     if (this.spawnAcc > 4) this.spawnAcc = 4;
@@ -168,27 +178,35 @@ export class Traffic {
     for (const car of this.cars) {
       const p = car.path;
       const cur = p[car.k];
+      if (car.park > 0) { // parking at the curb, then the driver goes inside
+        car.park += dt; car.lane = Math.min(1.7, car.lane + dt * 1.2); car.speed = Math.max(0, car.speed - dt * 6);
+        car.t = Math.min(0.92, car.t + car.speed * dt / CELL);
+        if (car.park > 3) car.scale = Math.max(0, 1 - (car.park - 3) * 2.5);
+        if (car.park > 3.4) { car.alive = false; this.onArrive?.(car); continue; }
+        this.place(car); continue;
+      }
       const r = ROADS[c.road[cur]];
-      if (!r || !r.cars) { car.alive = false; continue; } // road was demolished
-      const vmax = r.speed * car.maxSpeed;
+      if (!r || !r.cars) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); continue; } // road was demolished
+      const vmax = r.speed * car.maxSpeed * 1.6; // time compression: commutes take about an in-game hour
       // queue if the next cell is full
       let blocked = false;
       if (car.t > 0.55 && car.k < p.length - 1) {
         const nx = p[car.k + 1], nr = ROADS[c.road[nx]];
-        if (!nr || !nr.cars) { car.alive = false; continue; }
-        if (this.occ[nx] >= nr.capacity) blocked = true;
+        if (!nr || !nr.cars) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); continue; }
+        // queue when the next cell is full – but never wait forever (prevents gridlock at junctions)
+        if (this.occ[nx] >= nr.capacity && car.wait < 4) blocked = true;
       }
       const targetV = blocked ? 0 : vmax * (this.occ[cur] > r.capacity ? 0.5 : 1);
       car.speed += (targetV - car.speed) * Math.min(1, dt * 2.5);
-      if (blocked) { car.wait += dt; if (car.wait > 40) car.alive = false; } else car.wait = 0;
+      if (blocked) { car.wait += dt; if (car.wait > 25) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } } else car.wait = Math.max(0, car.wait - dt * 2);
       car.t += car.speed * dt / CELL;
       while (car.t >= 1) {
-        if (car.k >= p.length - 1) { car.alive = false; break; }
+        if (car.k >= p.length - 1) { car.t = 0.6; car.park = 0.001; this.occ[cur] = Math.max(0, this.occ[cur] - 1); break; }
         this.occ[cur] = Math.max(0, this.occ[cur] - 1);
         car.k++; car.t -= 1;
         this.occ[p[car.k]]++;
         this.load[p[car.k]] += 1;
-        if (car.k >= p.length - 1 && car.t > 0.5) { car.alive = false; break; }
+        if (car.k >= p.length - 1 && car.t > 0.5) { car.park = 0.001; this.occ[p[car.k]] = Math.max(0, this.occ[p[car.k]] - 1); break; }
       }
       if (!car.alive) continue;
       this.place(car);
@@ -196,7 +214,7 @@ export class Traffic {
     }
     // remove arrived / stuck cars
     if (this.cars.some((x) => !x.alive)) {
-      for (const car of this.cars) if (!car.alive && car.k < car.path.length) this.occ[car.path[car.k]] = Math.max(0, this.occ[car.path[car.k]] - 1);
+      for (const car of this.cars) if (!car.alive && !car.park && car.k < car.path.length) this.occ[car.path[car.k]] = Math.max(0, this.occ[car.path[car.k]] - 1);
       this.cars = this.cars.filter((x) => x.alive);
     }
     // flow statistic (smoothed)
@@ -211,6 +229,6 @@ export class Traffic {
 
   /** call after roads changed: cars on removed roads disappear */
   roadsChanged() {
-    for (const car of this.cars) for (let k = car.k; k < car.path.length; k++) if (!this.c.isCarRoad(car.path[k] % N, (car.path[k] / N) | 0)) { car.alive = false; break; }
+    for (const car of this.cars) for (let k = car.k; k < car.path.length; k++) if (!this.c.isCarRoad(car.path[k] % N, (car.path[k] / N) | 0)) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); break; }
   }
 }

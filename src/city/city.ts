@@ -300,6 +300,18 @@ export class City {
     return true;
   }
 
+  /** nearest decoration within r metres of a world position */
+  propNear(wx: number, wz: number, r = 2.5): Prop | null {
+    let best: Prop | null = null, bd = r * r;
+    for (const p of this.props) { const d = (p.x - wx) ** 2 + (p.z - wz) ** 2; if (d < bd) { bd = d; best = p; } }
+    return best;
+  }
+  removeProp(p: Prop): string {
+    this.props = this.props.filter((q) => q !== p); this.propsVersion++;
+    if (!this.sandbox) this.money += Math.round(PROP[p.type].cost * 0.5);
+    return PROP[p.type].name + ' entfernt';
+  }
+
   // ------------------------------------------------------------------ bulldozer
   bulldozeCell(x: number, z: number): string {
     if (!this.inside(x, z)) return '';

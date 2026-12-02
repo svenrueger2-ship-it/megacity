@@ -404,16 +404,563 @@ function park(g: Geo, W: number, D: number, v: number, pond: boolean) {
   }
 }
 
+// ================================================================== additional designs (7 per level and zone)
+const BRICK = 0xb5563c, WOOD = 0xa0703f, CONC = 0xc9c5bd;
+/** generic window grid on all 4 sides of a block */
+function grid(g: Geo, x: number, z: number, w: number, d: number, y: number, floors: number, fh: number, glass = GLASS, frame = TRIM, per = 2.2, glowP = 0.55, seed = 1) {
+  for (let f = 0; f < floors; f++) for (let side = 0; side < 4; side++) {
+    const len = side % 2 ? d : w, n = Math.max(1, Math.floor(len / per));
+    for (let k = 0; k < n; k++) { const c = -len / 2 + (k + 0.5) * (len / n); g.win(x, z, w, d, side, c - 0.45, c + 0.45, y + f * fh + fh * 0.3, y + f * fh + fh * 0.78, glass, ((seed * 7 + f * 3 + k * 5 + side) % 10) / 10 < glowP ? 1 : 0.12, frame); }
+  }
+}
+function lawn(g: Geo, c = 0x7cc24e) { g.ground(0, 0.03, 0, S - 0.4, S - 0.4, c); }
+function pave(g: Geo, c = 0xd6d0c4) { g.ground(0, 0.03, 0, S, S, c); }
+
+// ---------- residential L1
+function bungalow(g: Geo, v: number) {
+  lawn(g); plinth(g, 0, -0.5, 6.4, 4.6);
+  g.box(0, 0.45, -0.5, 6.4, 2.6, 4.6, WALLS[(v + 2) % 8], { top: 0x6b7280 });
+  g.box(0, 3.05, -0.5, 6.9, 0.25, 5.1, 0x52525b);
+  g.facadeQuad(0, -0.5, 6.4, 4.6, 0, -2.8, 0.4, 0.6, 2.6, 0.05, GLASS2, 0.9); g.facadeQuad(0, -0.5, 6.4, 4.6, 0, 1.2, 2.0, 0.45, 2.6, 0.05, 0x7a4a2b, 0.2);
+  if (g.hi) { for (let k = 0; k < 4; k++) g.box(-2.6 + k * 0.9, 2.6, 2.6, 0.12, 0.12, 2.0, WOOD); g.box(-2.6, 0, 3.5, 0.15, 2.7, 0.15, WOOD); g.box(0.1, 0, 3.5, 0.15, 2.7, 0.15, WOOD); g.box(-1.2, 0, 2.8, 1.6, 0.4, 0.9, 0x8d6e4f); bush(g, 3.2, 3.0, 0.6); }
+  g.cyl(-2.6, 0.03, 3.2, 1.0, 0.06, 0x37b5e0, 14, 0x4fc3ec); tree(g, 3.0, -3.0, 0.8);
+  fence(g, S - 0.6, S - 0.6, 1.6, 0x8d6e4f);
+}
+function fachwerk(g: Geo, v: number) {
+  lawn(g, 0x6fb944); plinth(g, 0, -0.6, 5.2, 4.4, 0x9a8f80);
+  g.box(0, 0.45, -0.6, 5.2, 4.8, 4.4, 0xfff4e0);
+  if (g.hi) {
+    for (let side = 0; side < 4; side++) {
+      const len = side % 2 ? 4.4 : 5.2;
+      for (let k = 0; k <= 4; k++) g.facadeQuad(0, -0.6, 5.2, 4.4, side, -len / 2 + k * (len / 4) - 0.08, -len / 2 + k * (len / 4) + 0.08, 0.45, 5.25, 0.04, 0x5b3a22, 0);
+      for (const y of [0.5, 2.7, 5.1]) g.facadeQuad(0, -0.6, 5.2, 4.4, side, -len / 2, len / 2, y, y + 0.16, 0.045, 0x5b3a22, 0);
+    }
+  }
+  for (const sx of [-1.3, 1.3]) for (const y of [1.1, 3.4]) g.win(0, -0.6, 5.2, 4.4, 0, sx - 0.4, sx + 0.4, y, y + 1.0, GLASS, 1, 0xf4e3c3);
+  g.facadeQuad(0, -0.6, 5.2, 4.4, 0, -0.45, 0.45, 0.45, 2.4, 0.06, 0x6b3b1f, 0.3);
+  g.gable(0, 5.25, -0.6, 5.2, 4.4, 2.6, [0x8c3a2b, 0x5b4636][v % 2], 0xfff4e0);
+  g.box(-1.4, 6.0, -1.4, 0.5, 1.8, 0.5, 0xa0522d);
+  if (g.hi) { flowerBox(g, 0, 1.9, 2.4, v); tree(g, 2.8, 2.8, 0.9); }
+  fence(g, S - 0.6, S - 0.6, 1.4, 0x8d6e4f);
+}
+function cubeHouse(g: Geo, v: number) {
+  lawn(g, 0x84c95a); plinth(g, 0, -0.4, 5.6, 5.0, CONC);
+  g.box(-0.6, 0.45, -0.4, 4.4, 2.8, 5.0, 0xf5f5f4); g.box(0.6, 3.25, -0.7, 4.4, 2.8, 4.4, [0x2d3748, WOOD, 0xe5e7eb][v % 3], { top: 0x374151 });
+  g.facadeQuad(-0.6, -0.4, 4.4, 5.0, 0, -2.0, 1.4, 0.6, 2.9, 0.05, GLASS2, 1);
+  g.facadeQuad(0.6, -0.7, 4.4, 4.4, 0, -1.8, 1.8, 3.5, 5.6, 0.05, GLASS2, 0.9);
+  if (g.hi) { g.rail(-1.6, 1.55, 2.6, 1.55, 3.25, 1.0, 0x9ca3af); for (let k = 0; k < 6; k++) g.facadeQuad(0.6, -0.7, 4.4, 4.4, 1, -2 + k * 0.8, -1.9 + k * 0.8, 3.3, 6.0, 0.06, 0x7a4a2b, 0); g.cyl(2.8, 0, 2.8, 0.5, 0.5, 0x6b7280, 10, 0x4caf3c); }
+  tree(g, -3.0, 3.0, 0.8); fence(g, S - 0.6, S - 0.6, 2.0, 0x374151);
+}
+function doubleHouse(g: Geo, v: number) {
+  lawn(g); plinth(g, 0, -0.6, 6.8, 4.4);
+  const wl = WALLS[v % 8], wr = WALLS[(v + 4) % 8];
+  g.box(-1.7, 0.45, -0.6, 3.4, 2.8, 4.4, wl); g.box(1.7, 0.45, -0.6, 3.4, 2.8, 4.4, wr);
+  g.gable(0, 3.25, -0.6, 6.8, 4.4, 2.2, ROOFS[(v + 2) % ROOFS.length], wl);
+  for (const sx of [-1, 1]) {
+    g.facadeQuad(0, -0.6, 6.8, 4.4, 0, sx * 2.6 - 0.45, sx * 2.6 + 0.45, 0.45, 2.45, 0.05, sx < 0 ? 0x2f6f4f : 0x8b4a2b, 0.3);
+    g.win(0, -0.6, 6.8, 4.4, 0, sx * 1.0 - 0.5, sx * 1.0 + 0.5, 1.15, 2.25, GLASS, 1);
+    if (g.hi) { g.facadeBox(0, -0.6, 6.8, 4.4, 0, sx * 2.6, 2.55, 1.3, 0.1, 0.6, 0x6b7280); g.blob(sx * 1.5, 0, 3.0, 0.5, 0.7, 0x4caf3c); }
+  }
+  g.box(-2.2, 3.8, -1.4, 0.45, 1.6, 0.45, 0xa0522d); g.box(2.2, 3.8, -1.4, 0.45, 1.6, 0.45, 0xa0522d);
+  if (g.hi) { g.rail(0, -3.7, 0, 3.7, 0, 0.9, 0xfdfdfd); }
+  fence(g, S - 0.6, S - 0.6, 5.6);
+}
+function villa(g: Geo, v: number) {
+  lawn(g, 0x6cc644); plinth(g, -0.6, -0.8, 4.6, 4.0); plinth(g, 2.0, 0.8, 2.6, 3.2);
+  const wall = [0xfff8ee, 0xfde8cd, 0xe8f1f8][v % 3];
+  g.box(-0.6, 0.45, -0.8, 4.6, 5.4, 4.0, wall); g.box(2.0, 0.45, 0.8, 2.6, 2.9, 3.2, wall);
+  g.pyramid(-0.6, 5.85, -0.8, 4.6, 4.0, 2.0, 0x3d5a80); g.pyramid(2.0, 3.35, 0.8, 2.6, 3.2, 1.2, 0x3d5a80);
+  grid(g, -0.6, -0.8, 4.6, 4.0, 0.45, 2, 2.7, GLASS, TRIM, 1.6, 0.6, v);
+  g.win(2.0, 0.8, 2.6, 3.2, 0, -0.8, 0.8, 1.0, 2.6, GLASS2, 1);
+  if (g.hi) { for (const sx of [-1.6, -0.4]) g.cyl(sx, 0.45, 1.6, 0.18, 2.7, TRIM, 8); g.box(-1.0, 3.1, 1.6, 2.2, 0.2, 1.4, TRIM); g.cyl(-2.6, 0.03, 3.0, 1.1, 0.05, 0x37b5e0, 16, 0x4fc3ec); bush(g, 3.4, 3.4, 0.5); bush(g, -3.4, -3.4, 0.5); }
+  tree(g, 3.2, -3.0, 1.0); fence(g, S - 0.6, S - 0.6, 1.8, 0xe5e7eb);
+}
+
+// ---------- residential L2
+function rowHouses(g: Geo, v: number) {
+  pave(g); const cols = [WALLS[v % 8], [0xf4a261, 0x9ad1d4, 0xe9c46a][v % 3], WALLS[(v + 5) % 8]];
+  for (let k = 0; k < 3; k++) {
+    const x = -2.4 + k * 2.4, h = 7.5 + ((k + v) % 2) * 1.0;
+    plinth(g, x, -0.4, 2.3, 6.2); g.box(x, 0.45, -0.4, 2.3, h, 6.2, cols[k]);
+    g.facadeQuad(x, -0.4, 2.3, 6.2, 0, -0.4, 0.4, 0.45, 2.4, 0.05, [0x2b4f8b, 0x8b4a2b, 0x2f6f4f][k], 0.3);
+    for (let f = 1; f < 3; f++) g.win(x, -0.4, 2.3, 6.2, 0, -0.5, 0.5, f * 2.8 + 0.6, f * 2.8 + 1.8, GLASS, (k + f + v) % 3 ? 1 : 0.2);
+    g.gable(x, h + 0.45, -0.4, 2.3, 6.2, 1.6, ROOFS[(k + v) % ROOFS.length], cols[k]);
+    if (g.hi) g.facadeBox(x, -0.4, 2.3, 6.2, 0, 0, 0, 1.0, 0.35, 0.6, STONE);
+  }
+}
+function brickBlock(g: Geo, v: number) {
+  pave(g); plinth(g, 0, -0.3, 7.2, 6.6, 0x8d8a82);
+  const floors = 4 + (v % 2);
+  g.box(0, 0.45, -0.3, 7.2, floors * 2.9, 6.6, BRICK, { top: 0x4b5563 });
+  grid(g, 0, -0.3, 7.2, 6.6, 0.45, floors, 2.9, GLASS, 0xf8fafc, 1.8, 0.55, v);
+  if (g.hi) for (let f = 1; f < floors; f++) g.box(0, 0.45 + f * 2.9 - 0.08, -0.3, 7.35, 0.16, 6.75, 0xd9cdb8);
+  g.box(0, 0.45 + floors * 2.9, -0.3, 7.5, 0.5, 6.9, 0xd9cdb8);
+  if (g.hi) { g.box(-2, 0.95 + floors * 2.9, -1.5, 1.2, 1.4, 1.2, BRICK); g.facadeBox(0, -0.3, 7.2, 6.6, 0, 0, 2.7, 2.2, 0.15, 1.0, 0x374151); }
+}
+function altbau(g: Geo, v: number) {
+  pave(g); plinth(g, 0, -0.3, 7.2, 6.6, 0x9a8f80);
+  const wall = [0xf3e3c3, 0xe7d2c0, 0xd8e2dc][v % 3], floors = 4;
+  g.box(0, 0.45, -0.3, 7.2, 3.4, 6.6, 0xcdbfa8);
+  g.box(0, 3.85, -0.3, 7.2, (floors - 1) * 3.0, 6.6, wall);
+  g.facadeQuad(0, -0.3, 7.2, 6.6, 0, -3.0, -0.6, 0.6, 3.0, 0.05, GLASS2, 0.9);
+  grid(g, 0, -0.3, 7.2, 6.6, 3.85, floors - 1, 3.0, GLASS, 0xffffff, 1.8, 0.6, v);
+  if (g.hi) {
+    for (let f = 0; f < floors - 1; f++) for (let k = 0; k < 4; k++) g.facadeBox(0, -0.3, 7.2, 6.6, 0, -2.7 + k * 1.8, 3.85 + f * 3 + 2.4, 1.1, 0.25, 0.15, 0xffffff);
+    g.box(0, 3.75, -0.3, 7.4, 0.2, 6.8, 0xffffff);
+    g.facadeBox(0, -0.3, 7.2, 6.6, 0, 1.8, 6.85, 1.6, 0.15, 0.9, 0xffffff); g.rail(1.0, 3.75, 2.6, 3.75, 7.0, 0.8, 0x1f2937);
+  }
+  const top = 3.85 + (floors - 1) * 3;
+  g.box(0, top, -0.3, 7.5, 0.55, 6.9, 0xffffff);
+  g.cyl(3.1, top + 0.55, 2.6, 1.1, 2.0, wall, 12, wall); g.cone(3.1, top + 2.55, 2.6, 1.3, 2.4, 0x3d5a80, 12);
+  g.gable(-0.5, top + 0.55, -0.3, 6, 6, 1.8, 0x8c3a2b, wall);
+}
+function woodBlock(g: Geo, v: number) {
+  pave(g, 0xcfe8c4); plinth(g, 0, -0.3, 7.0, 6.4, CONC);
+  const floors = 4 + (v % 2);
+  g.box(0, 0.45, -0.3, 7.0, floors * 3.0, 6.4, 0xf5f5f4, { top: 0x6b7280 });
+  for (let f = 0; f < floors; f++) {
+    g.facadeQuad(0, -0.3, 7.0, 6.4, 0, -3.3, 3.3, 0.45 + f * 3 + 0.6, 0.45 + f * 3 + 2.6, 0.05, GLASS2, (f + v) % 2 ? 1 : 0.4);
+    if (f > 0) { g.facadeBox(0, -0.3, 7.0, 6.4, 0, 0, 0.45 + f * 3, 7.0, 0.18, 1.4, WOOD); if (g.hi) { g.rail(-3.4, 4.3, 3.4, 4.3, 0.63 + f * 3, 1.0, 0x374151); for (const sx of [-2.4, 0.6, 2.6]) g.blob(sx, 0.63 + f * 3, 3.7, 0.35, 0.6, 0x4caf3c); } }
+    grid(g, 0, -0.3, 7.0, 6.4, 0.45 + f * 3, 1, 3.0, GLASS, WOOD, 2.2, 0.6, v + f);
+  }
+  if (g.hi) for (let k = 0; k < 10; k++) g.facadeQuad(0, -0.3, 7.0, 6.4, 1, -3.1 + k * 0.65, -2.9 + k * 0.65, 0.45, 0.45 + floors * 3, 0.06, WOOD, 0);
+  g.box(0, 0.45 + floors * 3, -0.3, 7.3, 0.3, 6.7, 0x4b5563); if (g.hi) g.ground(0, 0.8 + floors * 3, -0.3, 6.6, 6.0, 0x5fbf45);
+}
+function courtyard(g: Geo, v: number) {
+  pave(g); const wall = WALLS[(v + 1) % 8], floors = 3;
+  for (const [x, z, w, d] of [[0, -2.6, 7.4, 2.6], [-2.6, 0.9, 2.2, 4.4], [2.6, 0.9, 2.2, 4.4]] as number[][]) {
+    plinth(g, x, z, w, d); g.box(x, 0.45, z, w, floors * 3, d, wall, { top: 0x6b7280 });
+    grid(g, x, z, w, d, 0.45, floors, 3, GLASS, TRIM, 1.9, 0.55, v + x);
+    g.box(x, 0.45 + floors * 3, z, w + 0.2, 0.4, d + 0.2, ROOFS[v % ROOFS.length]);
+  }
+  g.ground(0, 0.06, 1.2, 2.8, 4.4, 0x6cc644); tree(g, 0, 1.4, 0.8);
+  if (g.hi) { g.box(-0.8, 0.4, 2.8, 1.4, 0.1, 0.4, WOOD); flowerBox(g, 0.9, 0, 0.9, v); }
+}
+
+// ---------- residential L3
+function roundTower(g: Geo, v: number) {
+  pave(g); plinth(g, 0, 0, 7.4, 7.4, 0x8d99ae);
+  const floors = 12 + (v % 3) * 2, fh = 2.9, wall = [0xf5f5f4, 0xfde7c7, 0xd6e6f2][v % 3];
+  g.cyl(0, 0.45, 0, 3.6, 3.2, 0x8d99ae, 18, 0x8d99ae, 3.6, 0.6);
+  for (let f = 0; f < floors; f++) {
+    const y = 3.65 + f * fh;
+    g.cyl(0, y, 0, 3.1, fh * 0.35, wall, 16, wall);
+    g.cyl(0, y + fh * 0.35, 0, 3.05, fh * 0.5, GLASS, 16, GLASS, 3.05, (f + v) % 3 ? 1 : 0.2);
+    g.cyl(0, y + fh * 0.85, 0, 3.1, fh * 0.15, wall, 16, wall);
+    if (g.hi && f % 2 === 0) g.cyl(0, y, 0, 3.7, 0.15, 0xe5e7eb, 16, 0xe5e7eb);
+  }
+  const top = 3.65 + floors * fh;
+  g.cyl(0, top, 0, 3.3, 0.5, [0xe76f51, 0x2a9d8f, 0x457b9d][v % 3], 16); g.cyl(0, top + 0.5, 0, 1.4, 2, 0x9ca3af, 12, 0x6b7280);
+}
+function steppedTower(g: Geo, v: number) {
+  pave(g); const wall = [0xfff1d6, 0xe9e2f5, 0xd8ecf5][v % 3]; let y = 0.45, w = 7.4;
+  plinth(g, 0, 0, 7.4, 7.4, 0x8d99ae);
+  for (let s = 0; s < 4; s++) {
+    const floors = 3 + (v % 2); g.box(0, y, 0, w, floors * 2.9, w, wall, { top: 0x5fbf45 });
+    grid(g, 0, 0, w, w, y, floors, 2.9, GLASS, TRIM, 1.9, 0.55, v + s);
+    y += floors * 2.9;
+    if (g.hi) { g.rail(-w / 2, w / 2, w / 2, w / 2, y, 0.9, 0x9ca3af); g.blob(w / 2 - 0.8, y, w / 2 - 0.8, 0.4, 0.8, 0x4caf3c); }
+    w -= 1.3;
+  }
+  g.box(0, y, 0, 2, 2, 2, 0x9ca3af);
+}
+function twinTowers(g: Geo, v: number) {
+  pave(g); const wall = [0xf5f5f4, 0xdbe4ee, 0xfde7c7][v % 3], floors = 11 + (v % 3) * 2;
+  for (const sx of [-2.0, 2.0]) {
+    plinth(g, sx, 0, 3.4, 6.6, 0x8d99ae);
+    g.box(sx, 0.45, 0, 3.4, floors * 2.9, 6.6, wall, { top: 0x6b7280 });
+    grid(g, sx, 0, 3.4, 6.6, 0.45, floors, 2.9, GLASS, TRIM, 1.6, 0.5, v + sx);
+    g.box(sx, 0.45 + floors * 2.9, 0, 3.6, 0.5, 6.8, [0xe76f51, 0x2a9d8f, 0x457b9d][v % 3]);
+  }
+  for (const y of [floors * 1.4, floors * 2.4]) { g.box(0, y, 0, 0.8, 2.6, 2.8, GLASS2, { glow: 0.7 }); g.box(0, y + 2.6, 0, 0.9, 0.2, 3.0, TRIM); }
+}
+function glassResidential(g: Geo, v: number) {
+  pave(g); plinth(g, 0, 0, 7, 7, 0x8d99ae);
+  const floors = 14 + (v % 3) * 3;
+  g.tower(0, 0.45, 0, 6.4, 6.4, floors, 3.0, [0xe5e7eb, 0x334155, 0xf8fafc][v % 3], [0x7cc3e8, 0x8aa2f5, 0x5fd3bf][v % 3], { top: 0x1f2937, seed: v, bands: true, glowP: 0.6 });
+  for (let f = 1; f < floors; f += 1) { g.box(0, 0.45 + f * 3.0 - 0.06, 0, 6.6, 0.12, 6.6, 0xf8fafc); if (g.hi && f % 3 === 0) g.facadeBox(0, 0, 6.4, 6.4, (f / 3) % 4, 1.2, 0.45 + f * 3, 2.4, 0.12, 1.0, 0xf8fafc); }
+  const top = 0.45 + floors * 3 + 0.3;
+  g.box(0, top, 0, 3.6, 2.4, 3.6, 0x475569); if (g.hi) g.box(0, top + 2.4, 0, 0.12, 5, 0.12, 0xe5e7eb);
+}
+function brickTower(g: Geo, v: number) {
+  pave(g); plinth(g, 0, 0, 7, 7, 0x77736b);
+  const f1 = 8 + (v % 3), f2 = 4;
+  g.box(0, 0.45, 0, 6.8, f1 * 2.9, 6.8, BRICK); grid(g, 0, 0, 6.8, 6.8, 0.45, f1, 2.9, GLASS, 0xf3efe6, 1.7, 0.55, v);
+  const y = 0.45 + f1 * 2.9; g.box(0, y, 0, 7.1, 0.4, 7.1, 0xd9cdb8);
+  g.box(0, y + 0.4, 0, 4.8, f2 * 2.9, 4.8, BRICK); grid(g, 0, 0, 4.8, 4.8, y + 0.4, f2, 2.9, GLASS, 0xf3efe6, 1.7, 0.6, v + 3);
+  const y2 = y + 0.4 + f2 * 2.9; g.box(0, y2, 0, 5.1, 0.4, 5.1, 0xd9cdb8); g.pyramid(0, y2 + 0.4, 0, 4.8, 4.8, 2.4, 0x3d5a80);
+  if (g.hi) for (let f = 2; f < f1; f += 3) for (let s = 0; s < 4; s += 2) g.facadeBox(0, 0, 6.8, 6.8, s, 0, 0.45 + f * 2.9, 2.4, 0.12, 0.8, 0xd9cdb8);
+}
+function greenTower(g: Geo, v: number) {
+  pave(g, 0xcfe8c4); plinth(g, 0, 0, 7, 7, CONC);
+  const floors = 13 + (v % 3) * 2, fh = 3.0;
+  g.box(0, 0.45, 0, 6.2, floors * fh, 6.2, 0xf1f5f9, { top: 0x5fbf45 });
+  grid(g, 0, 0, 6.2, 6.2, 0.45, floors, fh, GLASS, 0x94a3b8, 2.0, 0.55, v);
+  for (let f = 1; f < floors; f++) { const side = (f + v) % 4; g.facadeBox(0, 0, 6.2, 6.2, side, 0, 0.45 + f * fh, 4.4, 0.2, 1.2, 0xe5e7eb); if (g.hi) for (let k = 0; k < 4; k++) g.facadeBox(0, 0, 6.2, 6.2, side, -1.6 + k * 1.05, 0.65 + f * fh, 0.7, 0.55, 1.0, 0x4caf3c); }
+  if (g.hi) { tree(g, 0, 0, 0); }
+  g.blob(0, 0.45 + floors * fh, 0, 2.4, 2.4, 0x4caf3c);
+}
+
+// ---------- commercial L1
+function cafe(g: Geo, v: number) {
+  pave(g, 0xe7dfd2); plinth(g, 0, -1.0, 6.4, 4.8);
+  const wall = [0xfde2e4, 0xe2f0cb, 0xfff1d6][v % 3], acc = [0x9b2226, 0x2a9d8f, 0x6d597a][v % 3];
+  g.box(0, 0.45, -1.0, 6.4, 3.5, 4.8, wall); g.box(0, 3.95, -1.0, 6.7, 0.4, 5.1, acc);
+  g.facadeQuad(0, -1.0, 6.4, 4.8, 0, -2.8, 1.0, 0.7, 2.9, 0.05, GLASS2, 1); g.facadeQuad(0, -1.0, 6.4, 4.8, 0, 1.6, 2.6, 0.45, 2.8, 0.05, 0x5b3a29, 0.4);
+  g.facadeBox(0, -1.0, 6.4, 4.8, 0, -0.8, 3.1, 3.8, 0.6, 0.15, 0xffffff, 0.7);
+  for (const [x, z] of [[-2.4, 2.4], [0, 2.8], [2.4, 2.4]]) { g.cyl(x, 0, z, 0.45, 0.75, 0xfafafa, 10); if (g.hi) { g.cyl(x, 0, z, 0.05, 2.3, 0x9ca3af); g.cone(x, 2.1, z, 1.2, 0.55, acc, 10); g.box(x - 0.6, 0, z, 0.35, 0.45, 0.35, WOOD); g.box(x + 0.6, 0, z, 0.35, 0.45, 0.35, WOOD); } }
+  if (g.hi) flowerBox(g, -2.6, 1.6, 1.4, v);
+}
+function kiosk(g: Geo, v: number) {
+  pave(g, 0xe7dfd2); const acc = [0x1d7cd6, 0xe63946, 0x2a9d47][v % 3];
+  g.box(-1.6, 0, -1.6, 3.2, 3.0, 3.0, 0xfffbeb); g.pyramid(-1.6, 3.0, -1.6, 3.2, 3.0, 1.2, acc);
+  g.facadeQuad(-1.6, -1.6, 3.2, 3.0, 0, -1.3, 1.3, 0.9, 2.4, 0.05, GLASS2, 1); g.facadeBox(-1.6, -1.6, 3.2, 3.0, 0, 0, 0.9, 2.8, 0.1, 0.5, acc);
+  for (const [x, z] of [[1.8, -1.6], [1.8, 1.8], [-1.2, 2.0]]) { g.cyl(x, 0, z, 0.05, 2.3, 0x9ca3af); g.cone(x, 2.0, z, 1.3, 0.6, [0xffd166, 0xe63946, 0x06d6a0][(x > 0 ? 1 : 0) + v % 2], 10); g.cyl(x, 0, z, 0.5, 0.75, 0xfafafa, 10); }
+  if (g.hi) { g.box(3.0, 0, -3.2, 0.8, 1.6, 0.5, 0xe63946); g.box(-3.3, 0, 3.2, 1.6, 0.45, 0.45, WOOD); tree(g, -3.0, -3.3, 0.7); }
+}
+function gasStation(g: Geo, v: number) {
+  pave(g, 0x9ca3af); const acc = [0xe63946, 0x1d7cd6, 0x2a9d47][v % 3];
+  for (const [x, z] of [[-2.5, -0.5], [2.5, -0.5], [-2.5, 2.5], [2.5, 2.5]]) g.box(x, 0, z, 0.35, 4.2, 0.35, 0xe5e7eb);
+  g.box(0, 4.2, 1.0, 6.4, 0.5, 4.4, 0xffffff); g.box(0, 4.15, 1.0, 6.5, 0.18, 4.5, acc, { glow: 0.6 });
+  for (const x of [-1.2, 1.2]) { g.box(x, 0, 1.0, 0.7, 1.6, 0.5, 0xf1f5f9); g.box(x, 1.0, 1.26, 0.5, 0.35, 0.02, 0x1f2937, { glow: 0.8 }); g.box(x, 0, 1.0, 0.9, 0.15, 1.8, 0xd1d5db); }
+  g.box(0, 0, -3.0, 5.0, 3.0, 1.8, 0xfafafa); g.facadeQuad(0, -3.0, 5.0, 1.8, 0, -2.2, 2.2, 0.4, 2.4, 0.05, GLASS2, 1);
+  g.box(3.4, 0, 3.4, 0.3, 6, 0.3, 0x9ca3af); g.box(3.4, 6, 3.4, 1.4, 1.4, 0.3, acc, { glow: 1 });
+}
+function supermarket(g: Geo, v: number) {
+  pave(g, 0x9ca3af); const acc = [0xf08c00, 0xe63946, 0x2a9d47, 0x1d7cd6][v % 4];
+  plinth(g, 0, -1.4, 7.6, 4.8, 0x8d8a82); g.box(0, 0.45, -1.4, 7.6, 3.8, 4.8, 0xf8fafc, { top: 0x9ca3af });
+  g.box(0, 4.25, -1.4, 7.8, 0.6, 5.0, acc); g.facadeQuad(0, -1.4, 7.6, 4.8, 0, -1.5, 1.5, 0.45, 2.8, 0.05, GLASS2, 1);
+  g.facadeBox(0, -1.4, 7.6, 4.8, 0, 0, 3.0, 5, 0.9, 0.2, acc, 1);
+  for (let k = 0; k < 4; k++) g.ground(-3 + k * 2, 0.05, 2.7, 0.08, 2.2, 0xffffff);
+  if (g.hi) { g.box(-3.0, 0, 1.6, 1.4, 0.9, 0.7, 0x9ca3af); for (let k = 0; k < 4; k++) g.box(-3.3 + k * 0.25, 0.1, 1.6, 0.2, 0.7, 0.6, 0x6b7280); }
+}
+function bakery(g: Geo, v: number) {
+  pave(g, 0xe7dfd2); plinth(g, 0, -0.8, 5.6, 5.0);
+  const wall = [0xfde68a, 0xfed7aa, 0xfce7f3][v % 3];
+  g.box(0, 0.45, -0.8, 5.6, 3.4, 5.0, wall); g.gable(0, 3.85, -0.8, 5.6, 5.0, 2.0, 0x8c3a2b, wall);
+  g.facadeQuad(0, -0.8, 5.6, 5.0, 0, -2.4, -0.4, 0.7, 2.7, 0.05, GLASS2, 1); g.facadeQuad(0, -0.8, 5.6, 5.0, 0, 0.3, 1.3, 0.45, 2.7, 0.05, 0x6b3b1f, 0.4);
+  g.facadeBox(0, -0.8, 5.6, 5.0, 0, 0, 3.0, 4.6, 0.5, 0.12, 0x7c2d12, 0.6);
+  if (g.hi) { g.facadeBox(0, -0.8, 5.6, 5.0, 0, 2.2, 2.0, 0.08, 0.08, 0.9, DARK); g.cyl(2.2, 1.6, 2.6, 0.35, 0.08, 0xf59e0b, 12, 0xf59e0b); g.box(-2.2, 0, 2.6, 1.2, 0.8, 0.5, WOOD); g.box(1.6, 4.8, -1.8, 0.5, 1.8, 0.5, 0x9ca3af); }
+}
+function pharmacy(g: Geo, v: number) {
+  pave(g, 0xe7dfd2); plinth(g, 0, -0.6, 6.6, 5.4);
+  g.box(0, 0.45, -0.6, 6.6, 3.4, 5.4, 0xffffff); g.box(0, 3.85, -0.6, 6.9, 0.35, 5.7, 0x16a34a);
+  g.facadeQuad(0, -0.6, 6.6, 5.4, 0, -3.0, 3.0, 0.6, 2.9, 0.05, GLASS2, 1);
+  g.facadeBox(0, -0.6, 6.6, 5.4, 0, 2.4, 3.2, 0.25, 0.9, 0.2, 0x22c55e, 1); g.facadeBox(0, -0.6, 6.6, 5.4, 0, 2.4, 3.525, 0.9, 0.25, 0.2, 0x22c55e, 1);
+  g.box(0, 4.2, -0.6, 5.6, 3.0, 4.6, WALLS[(v + 3) % 8]); grid(g, 0, -0.6, 5.6, 4.6, 4.2, 1, 3, GLASS, TRIM, 1.8, 0.6, v);
+  g.pyramid(0, 7.2, -0.6, 5.6, 4.6, 1.4, 0x8c3a2b);
+  if (g.hi) { flowerBox(g, -2, 2.6, 1.6, v); bush(g, 3.0, 3.2, 0.5); }
+}
+
+// ---------- commercial L2
+function hotelSmall(g: Geo, v: number) {
+  pave(g); plinth(g, 0, -0.4, 7.2, 6.4); const wall = [0xfff1d6, 0xe8f1f8, 0xf6e2d6][v % 3], acc = [0x9b2226, 0x1e3a8a, 0x065f46][v % 3];
+  g.box(0, 0.45, -0.4, 7.2, 14.5, 6.4, wall);
+  g.facadeQuad(0, -0.4, 7.2, 6.4, 0, -1.4, 1.4, 0.45, 3.0, 0.05, GLASS2, 1);
+  grid(g, 0, -0.4, 7.2, 6.4, 3.4, 4, 2.8, GLASS, TRIM, 1.6, 0.7, v);
+  for (let f = 0; f < 4; f++) for (const sx of [-2.4, 0, 2.4]) g.facadeBox(0, -0.4, 7.2, 6.4, 0, sx, 3.4 + f * 2.8, 1.4, 0.12, 0.7, 0xe5e7eb);
+  g.facadeBox(0, -0.4, 7.2, 6.4, 0, 0, 3.0, 4.0, 0.2, 2.2, acc);
+  g.box(0, 14.95, -0.4, 7.5, 0.5, 6.7, acc); g.facadeBox(0, -0.4, 7.2, 6.4, 0, 0, 13.0, 3.4, 1.0, 0.2, 0xffd166, 1);
+  if (g.hi) for (const sx of [-2.3, 2.3]) { g.blob(sx, 0, 3.4, 0.5, 1.2, 0x2f7a45); g.box(sx, 0, 3.4, 0.7, 0.5, 0.7, DARK); }
+}
+function cinema(g: Geo, v: number) {
+  pave(g, 0x6b7280); plinth(g, 0, -0.8, 7.6, 5.6, 0x4b5563);
+  const acc = [0x7b2cbf, 0xe63946, 0x0ea5e9][v % 3];
+  g.box(0, 0.45, -0.8, 7.6, 8.0, 5.6, 0x1f2937, { top: 0x374151 });
+  g.facadeQuad(0, -0.8, 7.6, 5.6, 0, -3.4, 3.4, 0.6, 3.0, 0.05, 0xfbbf24, 0.9);
+  g.facadeBox(0, -0.8, 7.6, 5.6, 0, 0, 3.2, 7.8, 1.6, 1.2, acc, 1);
+  if (g.hi) for (let k = 0; k < 14; k++) g.facadeBox(0, -0.8, 7.6, 5.6, 0, -3.6 + k * 0.55, 4.85, 0.2, 0.2, 1.25, 0xfff3c4, 1);
+  for (const sx of [-2.2, 2.2]) g.facadeBox(0, -0.8, 7.6, 5.6, 0, sx, 5.4, 2.2, 2.6, 0.12, [0xef476f, 0x06d6a0, 0xffd166][(v + (sx > 0 ? 1 : 0)) % 3], 0.8);
+  g.box(0, 8.45, -2.4, 3, 1.5, 1.5, acc, { glow: 0.8 });
+}
+function deptStore(g: Geo, v: number) {
+  pave(g); plinth(g, 0, -0.3, 7.6, 7.0, 0xb9ae9c);
+  const stone = [0xe7dcc8, 0xd6d3d1, 0xf1e4cf][v % 3];
+  g.box(0, 0.45, -0.3, 7.6, 12, 7.0, stone);
+  g.facadeQuad(0, -0.3, 7.6, 7.0, 0, -3.4, 3.4, 0.6, 3.6, 0.05, GLASS2, 1);
+  grid(g, 0, -0.3, 7.6, 7.0, 4.2, 3, 2.7, GLASS, stone, 1.5, 0.75, v);
+  if (g.hi) for (let k = 0; k < 5; k++) g.facadeBox(0, -0.3, 7.6, 7.0, 0, -3.2 + k * 1.6, 0.45, 0.4, 12, 0.3, 0xffffff);
+  g.box(0, 12.45, -0.3, 8.0, 0.7, 7.4, 0xffffff); g.facadeBox(0, -0.3, 7.6, 7.0, 0, 0, 3.7, 5, 0.6, 0.2, [0xc1121f, 0x1d4ed8, 0x065f46][v % 3], 1);
+  if (g.hi) g.cyl(0, 13.15, -0.3, 1.6, 1.8, 0x3d8a7a, 12, 0x3d8a7a, 0.4);
+}
+function fastFood(g: Geo, v: number) {
+  pave(g, 0x9ca3af); const acc = [0xe63946, 0xffb703, 0x2a9d47][v % 3];
+  plinth(g, -0.5, -1.2, 5.8, 4.6); g.box(-0.5, 0.45, -1.2, 5.8, 3.4, 4.6, 0xfef3c7); g.box(-0.5, 3.85, -1.2, 6.1, 0.7, 4.9, acc);
+  g.facadeQuad(-0.5, -1.2, 5.8, 4.6, 0, -2.6, 2.6, 0.6, 2.8, 0.05, GLASS2, 1); g.facadeQuad(-0.5, -1.2, 5.8, 4.6, 1, -1.6, 1.6, 0.6, 2.8, 0.05, GLASS2, 1);
+  g.box(3.3, 0, 2.6, 0.35, 9, 0.35, 0x9ca3af); g.box(3.3, 9, 2.6, 2.2, 2.2, 0.4, acc, { glow: 1 }); g.box(3.3, 9.6, 2.8, 1.2, 1.0, 0.05, 0xffffff, { glow: 1 });
+  for (let k = 0; k < 3; k++) g.ground(-2.5 + k * 2.2, 0.05, 2.6, 0.08, 2.4, 0xffffff);
+  if (g.hi) { g.box(2.5, 0.45, -1.2, 0.8, 1.6, 0.6, 0x1f2937, { glow: 0.6 }); g.cyl(-2.8, 0, 2.5, 0.5, 0.75, 0xfafafa, 10); g.cone(-2.8, 2.0, 2.5, 1.2, 0.5, acc, 10); g.cyl(-2.8, 0, 2.5, 0.05, 2.1, 0x9ca3af); }
+}
+function restaurant(g: Geo, v: number) {
+  pave(g, 0xe7dfd2); plinth(g, 0, -0.6, 7.0, 6.0);
+  const wall = [0xf1e4cf, 0xe8d5c4, 0xdde5b6][v % 3], acc = [0x6d2e46, 0x2a9d8f, 0xbc6c25][v % 3];
+  g.box(0, 0.45, -0.6, 7.0, 6.0, 6.0, wall); grid(g, 0, -0.6, 7.0, 6.0, 0.45, 2, 3.0, GLASS, 0xffffff, 1.7, 0.85, v);
+  g.box(0, 6.45, -0.6, 7.3, 0.3, 6.3, acc);
+  if (g.hi) { g.rail(-3.5, -3.6, 3.5, -3.6, 6.75, 0.9, DARK); g.rail(-3.5, 2.4, 3.5, 2.4, 6.75, 0.9, DARK); for (const [x, z] of [[-2, -1], [1.5, 0.5]]) { g.cyl(x, 6.75, z, 0.05, 2.0, 0x9ca3af); g.cone(x, 8.5, z, 1.2, 0.5, 0xffffff, 10); g.cyl(x, 6.75, z, 0.45, 0.75, 0xfafafa, 10); } }
+  for (let k = 0; k < 6; k++) { const x0 = -3.4 + k * 1.15; g.quad([x0, 2.9, 2.4 + 1.2], [x0 + 1.15, 2.9, 2.4 + 1.2], [x0 + 1.15, 3.5, 2.4], [x0, 3.5, 2.4], k % 2 ? 0xffffff : acc); }
+}
+function gym(g: Geo, v: number) {
+  pave(g); plinth(g, 0, -0.4, 7.4, 6.4, CONC);
+  g.box(0, 0.45, -0.4, 7.4, 7.0, 6.4, 0x1f2937, { top: 0x374151 });
+  for (const side of [0, 1, 3]) g.facadeQuad(0, -0.4, 7.4, 6.4, side, -3.4, 3.4, 0.7, 6.8, 0.05, [0x7dd3fc, 0x86efac, 0xfca5a5][v % 3], 0.9);
+  if (g.hi) for (let k = -3; k <= 3; k++) g.facadeQuad(0, -0.4, 7.4, 6.4, 0, k - 0.05, k + 0.05, 0.7, 6.8, 0.07, 0x1f2937, 0);
+  g.facadeBox(0, -0.4, 7.4, 6.4, 0, 0, 6.0, 4.4, 1.0, 0.2, [0xef476f, 0x06d6a0, 0xffd166][v % 3], 1);
+  g.box(0, 7.45, -0.4, 7.6, 0.4, 6.6, 0x374151); if (g.hi) for (let k = 0; k < 3; k++) g.box(-2 + k * 2, 7.85, -1.4, 1.2, 0.8, 1.2, 0x9ca3af);
+}
+
+// ---------- commercial L3
+function hotelTower(g: Geo, v: number) {
+  pave(g); plinth(g, 0, -0.4, 7.6, 7.0, 0xb9ae9c);
+  const acc = [0xd4a373, 0x1e3a8a, 0x9b2226][v % 3], floors = 16 + (v % 3) * 2;
+  g.box(0, 0.45, -0.4, 7.6, 4.2, 7.0, 0xe7dcc8); g.facadeQuad(0, -0.4, 7.6, 7.0, 0, -3.4, 3.4, 0.6, 4.2, 0.05, GLASS2, 1);
+  g.facadeBox(0, -0.4, 7.6, 7.0, 0, 0, 4.2, 5, 0.3, 2.4, acc);
+  g.box(0, 4.65, -0.6, 6.2, floors * 2.9, 5.6, [0xf8fafc, 0xe0e7ef, 0xfdf2e9][v % 3]);
+  grid(g, 0, -0.6, 6.2, 5.6, 4.65, floors, 2.9, 0x2b4c6f, acc, 1.4, 0.7, v);
+  const top = 4.65 + floors * 2.9;
+  g.box(0, top, -0.6, 6.5, 1.2, 5.9, acc); g.facadeBox(0, -0.6, 6.2, 5.6, 0, 0, top + 0.15, 3.6, 0.9, 0.2, 0xffd166, 1);
+  if (g.hi) { g.cyl(0, top + 1.2, -0.6, 2.2, 0.1, 0x4b5563, 16, 0x4b5563); g.box(0, top + 1.31, -0.6, 2.2, 0.02, 0.3, 0xffffff); }
+}
+function arcade(g: Geo, v: number) {
+  pave(g, 0xe7dfd2); plinth(g, 0, 0, 7.6, 7.6, 0xb9ae9c);
+  g.box(0, 0.45, 0, 7.6, 7.0, 7.6, [0xf1e4cf, 0xe5e7eb, 0xfde2e4][v % 3]);
+  grid(g, 0, 0, 7.6, 7.6, 0.45, 2, 3.5, GLASS2, 0xffffff, 1.9, 0.9, v);
+  g.box(0, 7.45, 0, 7.9, 0.5, 7.9, 0xffffff);
+  g.cyl(0, 7.95, 0, 3.2, 1.0, 0xffffff, 18, 0xffffff); g.cyl(0, 8.95, 0, 3.0, 2.5, 0x9cc9f0, 18, 0x9cc9f0, 0.6, 0.8);
+  if (g.hi) { g.cyl(0, 11.45, 0, 0.6, 1.0, 0xd4a373, 10, 0xd4a373); g.cone(0, 12.45, 0, 0.4, 1.6, 0xd4a373, 8); for (let k = 0; k < 4; k++) g.facadeBox(0, 0, 7.6, 7.6, k, 0, 7.45, 2.4, 2.0, 0.3, 0xffffff); }
+}
+function podiumTower(g: Geo, v: number) {
+  pave(g); plinth(g, 0, 0, 7.6, 7.6, 0x8d99ae);
+  const acc = [0xe63946, 0xf08c00, 0x0ea5e9][v % 3];
+  g.box(0, 0.45, 0, 7.6, 6.5, 7.6, 0xf1f5f9); g.facadeQuad(0, 0, 7.6, 7.6, 0, -3.6, 3.6, 0.6, 6.2, 0.05, GLASS2, 1); g.facadeQuad(0, 0, 7.6, 7.6, 1, -3.6, 3.6, 0.6, 6.2, 0.05, GLASS2, 1);
+  for (let k = 0; k < 3; k++) g.facadeBox(0, 0, 7.6, 7.6, k, 0, 5.2, 5.6, 1.0, 0.2, acc, 1);
+  const floors = 14 + (v % 3) * 3;
+  g.tower(1.0, 6.95, -1.0, 4.8, 4.8, floors, 3.3, 0x334155, 0x7cc3e8, { top: 0x1f2937, seed: v + 5, bands: true, glowP: 0.75 });
+  if (g.hi) { g.ground(-2.2, 7.0, 2.2, 3, 3, 0x5fbf45); tree(g, -2.2, 2.2, 0); }
+}
+function neonBlock(g: Geo, v: number) {
+  pave(g, 0x4b5563); plinth(g, 0, 0, 7.6, 7.6, 0x374151);
+  g.box(0, 0.45, 0, 7.6, 16, 7.6, 0x111827, { top: 0x1f2937 });
+  const neon = [0xff3cac, 0x00e5ff, 0xffd60a, 0x7cff6b, 0xff6b35];
+  for (let f = 0; f < 7; f++) for (let side = 0; side < 4; side++) g.facadeQuad(0, 0, 7.6, 7.6, side, -3.6, 3.6, 1.0 + f * 2.2, 1.3 + f * 2.2, 0.05, neon[(f + side + v) % 5], 1);
+  for (let side = 0; side < 4; side++) g.facadeBox(0, 0, 7.6, 7.6, side, 0, 10, 5, 3, 0.3, neon[(side + v + 2) % 5], 1);
+  g.facadeQuad(0, 0, 7.6, 7.6, 0, -3.0, 3.0, 0.6, 3.0, 0.05, 0xffd166, 1);
+  if (g.hi) { g.box(0, 16.45, 0, 1, 6, 1, 0x9ca3af); g.cone(0, 22.45, 0, 0.6, 2, neon[v % 5], 6); }
+}
+function roofGardenStore(g: Geo, v: number) {
+  pave(g); plinth(g, 0, 0, 7.6, 7.6, 0xb9ae9c);
+  const wall = [0xe9d8a6, 0xd6e2e9, 0xe5c3a6][v % 3];
+  let y = 0.45, w = 7.6;
+  for (let s = 0; s < 3; s++) { g.box(0, y, 0, w, 6, w, wall, { top: 0x5fbf45 }); g.facadeQuad(0, 0, w, w, 0, -w / 2 + 0.2, w / 2 - 0.2, y + 0.6, y + 5.4, 0.05, GLASS2, 0.9); g.facadeQuad(0, 0, w, w, 1, -w / 2 + 0.2, w / 2 - 0.2, y + 0.6, y + 5.4, 0.05, GLASS2, 0.9); y += 6; if (g.hi) for (let k = 0; k < 3; k++) g.blob(-w / 2 + 0.8 + k * 1.5, y, w / 2 - 0.6, 0.5, 0.9, 0x4caf3c); w -= 1.8; }
+  g.facadeBox(0, 0, 7.6, 7.6, 0, 0, 5.0, 5, 0.9, 0.2, [0xc1121f, 0x0a9396, 0xee9b00][v % 3], 1);
+}
+function conference(g: Geo, v: number) {
+  pave(g, 0xe7dfd2); plinth(g, 0, -0.5, 7.6, 6.6, CONC);
+  g.box(0, 0.45, -0.5, 7.6, 9, 6.6, 0xf8fafc);
+  g.quad([-3.8, 9.45, 2.8], [3.8, 9.45, 2.8], [3.8, 12.5, -3.8], [-3.8, 12.5, -3.8], [0x0ea5e9, 0x64748b, 0x2a9d8f][v % 3]);
+  g.quad([-3.8, 9.45, 2.8], [-3.8, 12.5, -3.8], [-3.8, 9.45, -3.8], [-3.8, 9.45, -3.8], 0xe5e7eb); g.quad([3.8, 9.45, 2.8], [3.8, 9.45, -3.8], [3.8, 12.5, -3.8], [3.8, 12.5, -3.8], 0xe5e7eb);
+  g.facadeQuad(0, -0.5, 7.6, 6.6, 0, -3.6, 3.6, 0.6, 9.0, 0.05, GLASS2, 0.9);
+  if (g.hi) for (let k = -3; k <= 3; k++) g.facadeQuad(0, -0.5, 7.6, 6.6, 0, k - 0.06, k + 0.06, 0.6, 9.0, 0.07, 0xf8fafc, 0);
+  for (const sx of [-3, -1.5, 0, 1.5, 3]) g.box(sx, 0, 3.6, 0.1, 5, 0.1, 0x9ca3af); for (const [sx, c] of [[-3, 0xe63946], [-1.5, 0xffd166], [0, 0x2a9d8f], [1.5, 0x1d7cd6], [3, 0xf8fafc]] as number[][]) g.box(sx + 0.35, 3.8, 3.6, 0.6, 1.0, 0.02, c);
+}
+
+// ---------- industry L1
+function warehouse(g: Geo, v: number) {
+  pave(g, 0xbdb7ab); plinth(g, 0, -1.2, 7.4, 5.0, 0x8d8a82);
+  const wall = [0xd4d4d8, 0x93c5fd, 0xfde68a][v % 3];
+  g.box(0, 0.45, -1.2, 7.4, 4.6, 5.0, wall, { top: 0x6b7280 });
+  if (g.hi) for (let k = 0; k < 14; k++) g.facadeQuad(0, -1.2, 7.4, 5.0, 1, -2.4 + k * 0.35, -2.3 + k * 0.35, 0.45, 5.05, 0.05, 0x9ca3af, 0);
+  for (const sx of [-2.3, 0, 2.3]) { g.facadeQuad(0, -1.2, 7.4, 5.0, 0, sx - 0.9, sx + 0.9, 0.45, 3.2, 0.05, 0x6b7280, 0.1); g.facadeBox(0, -1.2, 7.4, 5.0, 0, sx, 3.3, 2.0, 0.12, 0.8, 0x374151); }
+  g.box(-1.0, 0, 2.9, 2.3, 2.6, 3.0, 0xffffff); g.box(-1.0, 0.5, 4.6, 2.2, 1.9, 0.6, [0xe63946, 0x1d7cd6, 0x2a9d47][v % 3]);
+  if (g.hi) { g.box(2.6, 0, 2.6, 1.0, 1.0, 1.0, 0xc68642); g.box(2.6, 1, 2.6, 1.0, 1.0, 1.0, 0xb5763a); g.box(3.3, 0, 3.4, 0.6, 1.3, 1.1, 0xfacc15); }
+}
+function sawmill(g: Geo, v: number) {
+  pave(g, 0xc4a77d);
+  g.box(-1.0, 0, -1.4, 5.0, 3.6, 4.4, WOOD); g.gable(-1.0, 3.6, -1.4, 5.0, 4.4, 1.6, 0x5b4636, WOOD);
+  g.facadeQuad(-1.0, -1.4, 5.0, 4.4, 0, -1.4, 1.4, 0, 2.8, 0.05, 0x3f2d20, 0.3);
+  for (let r = 0; r < 3; r++) for (let k = 0; k < 4 - r; k++) { g.cyl(-2.2 + k * 0.8 + r * 0.4, 0.35 + r * 0.65, 3.0, 0.35, 0.01, 0x8b5a2b); g.box(-2.2 + k * 0.8 + r * 0.4, 0.05 + r * 0.65, 3.0, 0.68, 0.62, 1.8, 0x9c6b3f); }
+  if (g.hi) { for (let k = 0; k < 5; k++) g.box(2.6, k * 0.25, 2.4, 1.6, 0.2, 2.4, k % 2 ? 0xd4a373 : 0xc99a6b); g.cyl(2.8, 0, -2.8, 0.4, 5, 0x9ca3af, 8, DARK); tree(g, 3.3, 0.2, 0.7); }
+}
+function greenhouse(g: Geo, v: number) {
+  pave(g, 0x8fb070);
+  for (const sx of [-1.9, 1.9]) {
+    g.box(sx, 0, -0.3, 3.4, 2.4, 7.0, 0xd6f5ff, { glow: 0.3 });
+    g.quad([sx - 1.7, 2.4, 3.2], [sx, 3.6, 3.2], [sx, 3.6, -3.8], [sx - 1.7, 2.4, -3.8], 0xc7f0ff); g.quad([sx, 3.6, 3.2], [sx + 1.7, 2.4, 3.2], [sx + 1.7, 2.4, -3.8], [sx, 3.6, -3.8], 0xc7f0ff);
+    if (g.hi) for (let k = 0; k < 6; k++) g.box(sx, 0, -3.3 + k * 1.2, 2.8, 0.6, 0.6, [0x4caf3c, 0xe63946, 0xffd166][(k + v) % 3]);
+  }
+  if (g.hi) { g.cyl(0, 0, 3.6, 0.6, 2.0, 0x60a5fa, 10, 0x3b82f6); }
+}
+function recycling(g: Geo, v: number) {
+  pave(g, 0xa8a29e); const cs = [0x2a9d47, 0x1d7cd6, 0xffd166, 0xe63946];
+  g.box(-2.2, 0, -2.2, 3.4, 3.2, 3.2, 0xd1d5db, { top: 0x6b7280 }); g.facadeBox(-2.2, -2.2, 3.4, 3.2, 0, 0, 2.4, 3.0, 0.6, 0.12, 0x16a34a, 1);
+  for (let k = 0; k < 4; k++) { g.box(1.0 + (k % 2) * 2.1, 0, -2.6 + Math.floor(k / 2) * 2.2, 1.8, 1.2, 1.6, cs[(k + v) % 4]); }
+  for (let k = 0; k < 3; k++) g.blob(-2.5 + k * 1.3, 0, 2.6, 0.8, 1.2, [0x9ca3af, 0x8d6e4f, 0x60a5fa][k]);
+  if (g.hi) { g.box(2.4, 0, 2.6, 0.3, 4.5, 0.3, 0xfacc15); g.box(1.2, 4.3, 2.6, 2.6, 0.25, 0.25, 0xfacc15); g.box(0.2, 3.4, 2.6, 0.1, 1.0, 0.1, DARK); fence(g, S - 0.6, S - 0.6, 2.5, 0x9ca3af); }
+}
+function workshop(g: Geo, v: number) {
+  pave(g, 0xbdb7ab); plinth(g, 0, -0.8, 6.8, 5.6, 0x8d8a82);
+  const wall = [0xe9edc9, 0xccd5ae, 0xfefae0][v % 3];
+  g.box(0, 0.45, -0.8, 6.8, 5.4, 5.6, wall); g.gable(0, 5.85, -0.8, 6.8, 5.6, 1.4, 0x52525b, wall);
+  g.facadeQuad(0, -0.8, 6.8, 5.6, 0, -2.0, 0.6, 0.45, 4.2, 0.05, 0x6b7280, 0.15); g.win(0, -0.8, 6.8, 5.6, 0, 1.4, 2.8, 1.2, 2.6, GLASS, 1);
+  if (g.hi) { for (let k = 0; k < 9; k++) g.facadeQuad(0, -0.8, 6.8, 5.6, 0, -2.0, 0.6, 0.6 + k * 0.42, 0.66 + k * 0.42, 0.07, 0x4b5563, 0); g.box(-2.6, 0, 3.0, 2.0, 1.0, 1.4, 0x1d4ed8); g.box(-2.6, 1.0, 3.0, 1.6, 0.6, 1.0, 0x22303f); g.box(2.4, 0, 2.8, 1.4, 0.8, 1.0, 0xc68642); }
+  g.box(3.6, 0.45, -0.8, 0.2, 6.5, 0.2, 0xfacc15);
+}
+function tankYard(g: Geo, v: number) {
+  pave(g, 0xa8a29e);
+  for (const [x, z, r, h] of [[-2.2, -2.2, 1.6, 4.5], [1.8, -2.4, 1.4, 4.0], [-2.0, 1.8, 1.2, 3.4], [2.0, 1.6, 1.6, 5.0]]) {
+    g.cyl(x, 0, z, r, h, [0xf1f5f9, 0xe5e7eb, 0xfde68a][v % 3], 16, 0xd1d5db); g.cyl(x, h * 0.6, z, r + 0.04, 0.3, [0x2a9d8f, 0xe63946, 0x1d7cd6][v % 3], 16, 0x2a9d8f);
+    if (g.hi) for (let k = 0; k < Math.floor(h / 0.5); k++) g.box(x + r + 0.02, 0.2 + k * 0.5, z, 0.04, 0.05, 0.4, DARK);
+  }
+  if (g.hi) { g.box(0, 2.6, -2.3, 2.6, 0.3, 0.3, 0x9ca3af); g.box(0, 2.2, 1.7, 2.6, 0.3, 0.3, 0x9ca3af); fence(g, S - 0.6, S - 0.6, 2.5, 0x9ca3af); }
+}
+
+// ---------- industry L2
+function brewery(g: Geo, v: number) {
+  pave(g, 0xbdb7ab); plinth(g, -1.4, -1.0, 4.8, 5.6, 0x8d8a82);
+  g.box(-1.4, 0.45, -1.0, 4.8, 6.5, 5.6, BRICK); grid(g, -1.4, -1.0, 4.8, 5.6, 0.45, 2, 3.2, GLASS, 0xf3efe6, 1.6, 0.6, v);
+  g.gable(-1.4, 6.95, -1.0, 4.8, 5.6, 1.8, 0x3d5a80, BRICK); g.cyl(-2.6, 6.95, -2.6, 0.5, 6, BRICK, 10, DARK);
+  for (const z of [-2.4, 0, 2.4]) { g.cyl(2.6, 0, z, 1.0, 5.0, 0xd08c60, 14, 0xb87333); g.cone(2.6, 5.0, z, 1.05, 0.8, 0xb87333, 14); }
+  if (g.hi) { g.box(2.6, 4.2, 0, 0.25, 0.25, 5.2, 0x9ca3af); for (let k = 0; k < 3; k++) g.cyl(-3.4 + k * 0.7, 0, 3.4, 0.3, 0.6, 0x8d6e4f, 10, 0x6b4f35); }
+}
+function carFactory(g: Geo, v: number) {
+  pave(g, 0xa8a29e); plinth(g, 0, -1.4, 7.6, 4.8, 0x77736b);
+  g.box(0, 0.45, -1.4, 7.6, 6.0, 4.8, [0xe5e7eb, 0xadb5bd, 0xdee2e6][v % 3], { top: 0x4b5563 });
+  for (let k = 0; k < 4; k++) g.gable(-2.85 + k * 1.9, 6.45, -1.4, 1.9, 4.8, 0.8, 0x1d4ed8, 0xe5e7eb);
+  g.facadeQuad(0, -1.4, 7.6, 4.8, 0, -3.4, 3.4, 4.2, 5.8, 0.05, GLASS2, 0.7); g.facadeQuad(0, -1.4, 7.6, 4.8, 0, -1.5, 1.5, 0.45, 3.4, 0.05, 0x6b7280, 0.1);
+  for (let k = 0; k < 4; k++) { const cx = -3.0 + k * 2.0, col = [0xe63946, 0x1d4ed8, 0xf8fafc, 0x1f2937][(k + v) % 4]; g.box(cx, 0, 2.8, 1.5, 0.55, 3.2, col); g.box(cx, 0.55, 2.6, 1.3, 0.45, 1.6, 0x22303f); }
+  if (g.hi) { g.facadeBox(0, -1.4, 7.6, 4.8, 0, 0, 5.9, 3.5, 0.6, 0.2, 0x1d4ed8, 1); g.box(-3.0, 6.45, -2.6, 1.2, 1.0, 1.2, 0x9ca3af); }
+}
+function foodPlant(g: Geo, v: number) {
+  pave(g, 0xbdb7ab); plinth(g, -1.2, 0, 5.0, 7.0, 0x8d8a82);
+  g.box(-1.2, 0.45, 0, 5.0, 5.5, 7.0, 0xfafafa, { top: 0x6b7280 }); grid(g, -1.2, 0, 5.0, 7.0, 0.45, 2, 2.75, GLASS2, 0xffffff, 1.8, 0.7, v);
+  g.facadeBox(-1.2, 0, 5.0, 7.0, 0, 0, 4.4, 4, 1.0, 0.2, [0x2a9d47, 0xf08c00, 0xe63946][v % 3], 1);
+  for (const z of [-2.4, 0, 2.4]) { g.cyl(2.8, 0, z, 0.9, 8, 0xe5e7eb, 14, 0xd1d5db); g.cone(2.8, 8, z, 0.95, 1.2, 0xcbd5e1, 14); }
+  if (g.hi) { g.box(2.8, 7.2, 0, 0.3, 0.3, 5.2, 0x9ca3af); g.box(1.8, 5.5, 0, 1.4, 0.3, 0.3, 0x9ca3af); }
+}
+function metalworks(g: Geo, v: number) {
+  pave(g, 0x8d8a82); plinth(g, -0.8, -1.0, 6.0, 5.6, 0x6b6964);
+  g.box(-0.8, 0.45, -1.0, 6.0, 7.0, 5.6, [0x6d6875, 0x5c677d, 0x7f5539][v % 3], { top: 0x374151 });
+  g.facadeQuad(-0.8, -1.0, 6.0, 5.6, 0, -2.6, 2.6, 5.4, 6.8, 0.05, 0xff8c42, 0.9);
+  g.facadeQuad(-0.8, -1.0, 6.0, 5.6, 0, -1.2, 1.2, 0.45, 4.0, 0.05, 0x3f3f46, 0.4);
+  for (const sx of [-2.6, -0.8]) g.cyl(sx, 7.45, -2.6, 0.45, 6, 0x9ca3af, 10, 0x111827);
+  g.quad([2.4, 0.6, 3.6], [3.6, 0.6, 3.6], [3.6, 4.5, -0.2], [2.4, 4.5, -0.2], 0x52525b);
+  if (g.hi) { for (let k = 0; k < 4; k++) g.box(3.0, 1.0 + k * 0.95, 3.0 - k * 0.95, 0.6, 0.3, 0.6, 0xa8a29e); g.box(3.0, 0, 3.6, 1.6, 0.8, 1.2, 0x9a3412); }
+}
+function printHall(g: Geo, v: number) {
+  pave(g, 0xbdb7ab); plinth(g, 0, -0.6, 7.4, 6.0, 0x8d8a82);
+  g.box(0, 0.45, -0.6, 7.4, 4.8, 6.0, [0xe9ecef, 0xffe8d6, 0xe3f2fd][v % 3], { top: 0x6b7280 });
+  for (let k = 0; k < 5; k++) { const x = -2.9 + k * 1.45; g.quad([x - 0.6, 5.25, 2.4], [x + 0.6, 5.25, 2.4], [x + 0.6, 6.2, 2.4], [x - 0.6, 5.25, 2.4], 0x7cc3e8); g.quad([x - 0.6, 5.25, -3.6], [x + 0.6, 6.2, -3.6], [x + 0.6, 6.2, 2.4], [x - 0.6, 5.25, 2.4], 0x9ca3af); g.quad([x + 0.6, 5.25, 2.4], [x + 0.6, 5.25, -3.6], [x + 0.6, 6.2, -3.6], [x + 0.6, 6.2, 2.4], GLASS2, 0.6); }
+  grid(g, 0, -0.6, 7.4, 6.0, 0.45, 1, 4.0, GLASS, 0xffffff, 1.6, 0.7, v);
+  if (g.hi) { g.box(-2.6, 0, 3.4, 1.2, 1.2, 1.2, 0xffffff); g.box(-1.3, 0, 3.4, 1.0, 1.0, 1.0, 0xfafafa); }
+}
+function chemical(g: Geo, v: number) {
+  pave(g, 0xa8a29e);
+  g.box(-2.0, 0, -2.0, 3.6, 4.0, 3.6, 0xd1d5db, { top: 0x6b7280 }); grid(g, -2.0, -2.0, 3.6, 3.6, 0, 1, 4.0, GLASS, 0xffffff, 1.5, 0.6, v);
+  g.cyl(2.0, 0, -2.0, 1.3, 9, 0xf1f5f9, 14, 0xe2e8f0); g.cyl(2.0, 9, -2.0, 0.5, 2, 0x9ca3af, 10, 0x111827);
+  g.cyl(-2.0, 0, 2.2, 1.2, 0.01, 0xe5e7eb); g.blob(-2.0, 0, 2.2, 1.3, 2.4, 0xf8fafc);
+  g.cyl(2.2, 0, 2.2, 1.0, 5.5, [0xffd166, 0x06d6a0, 0xef476f][v % 3], 14, 0xe5e7eb);
+  if (g.hi) { g.box(0, 3.2, -2.0, 4.0, 0.3, 0.3, 0x9ca3af); g.box(0, 2.6, 2.2, 4.0, 0.3, 0.3, 0xe63946); g.box(2.1, 2.0, 0, 0.3, 0.3, 4.2, 0x2a9d8f); g.box(-0.3, 0, 0, 0.3, 3.2, 0.3, 0x9ca3af); fence(g, S - 0.6, S - 0.6, 2.4, 0x9ca3af); }
+}
+
+// ---------- industry L3
+function refinery(g: Geo, v: number) {
+  pave(g, 0x8d8a82);
+  for (const [x, z, h] of [[-2.4, -2.4, 18], [0, -2.6, 14], [2.4, -2.4, 20]]) { g.cyl(x, 0, z, 0.8, h, 0xe5e7eb, 12, 0x9ca3af); if (g.hi) for (let y = 3; y < h; y += 4) g.cyl(x, y, z, 1.05, 0.15, 0xfacc15, 12, 0xfacc15); g.box(x, h, z, 0.1, 1.5, 0.1, 0xe5e7eb); }
+  g.cyl(2.6, 0, 2.4, 0.3, 22, 0xd1d5db, 8, DARK); g.cone(2.6, 22, 2.4, 0.5, 1.4, 0xff8c42, 8);
+  for (const [x, z] of [[-2.4, 2.2], [0, 2.4]]) g.cyl(x, 0, z, 1.2, 4, 0xf1f5f9, 14, 0xe2e8f0);
+  if (g.hi) { g.box(0, 6, -2.5, 5, 0.35, 0.35, 0x9ca3af); g.box(0, 3, 0, 0.35, 0.35, 5, 0x9ca3af); g.box(-1.2, 8, -2.5, 2.4, 0.2, 1.2, 0xfacc15); }
+}
+function steelworks(g: Geo, v: number) {
+  pave(g, 0x6b6964); plinth(g, -1.0, 0, 5.4, 7.4, 0x57534e);
+  g.box(-1.0, 0.45, 0, 5.4, 9, 7.4, 0x52525b, { top: 0x27272a }); g.facadeQuad(-1.0, 0, 5.4, 7.4, 0, -2.4, 2.4, 6.0, 8.4, 0.05, 0xff6b35, 1);
+  g.cyl(2.6, 0, -1.8, 1.5, 16, 0x78716c, 14, 0x44403c, 1.0); g.cyl(2.6, 16, -1.8, 0.8, 3, 0x57534e, 10, 0x1c1917);
+  g.cyl(2.8, 0, 2.4, 0.6, 20, 0xa8a29e, 10, 0x111827); for (const y of [6, 12, 18]) g.cyl(2.8, y, 2.4, 0.68, 0.5, 0xe63946, 10, 0xe63946);
+  if (g.hi) { g.quad([1.2, 9.4, -1.8], [2.6, 14, -1.8], [2.6, 14, -1.0], [1.2, 9.4, -1.0], 0x9ca3af); g.box(-1.0, 9.45, -2.0, 1.4, 1.6, 1.4, 0x9ca3af); }
+}
+function logistics(g: Geo, v: number) {
+  pave(g, 0xa8a29e); const cols = [0xe63946, 0x1d7cd6, 0x2a9d47, 0xffd166, 0xf08c00, 0x6d597a];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) for (let h = 0; h < 1 + ((r + c + v) % 3); h++) g.box(-2.6 + c * 1.5, h * 1.3, -2.4 + r * 2.6, 1.3, 1.25, 2.4, cols[(r * 2 + c + h + v) % 6]);
+  for (const x of [0.8, 3.4]) { g.box(x, 0, -3.4, 0.4, 12, 0.4, 0xfacc15); g.box(x, 0, 3.4, 0.4, 12, 0.4, 0xfacc15); }
+  g.box(2.1, 12, -3.4, 3.0, 0.6, 0.6, 0xfacc15); g.box(2.1, 12, 3.4, 3.0, 0.6, 0.6, 0xfacc15); g.box(-0.4, 12.4, 0, 8.6, 0.6, 0.8, 0xfacc15);
+  if (g.hi) { g.box(-0.4, 11.0, 0, 1.2, 1.2, 1.2, 0x374151); g.box(-0.4, 7.0, 0, 0.05, 4.0, 0.05, DARK); g.box(-0.4, 6.0, 0, 1.3, 1.0, 2.4, cols[v % 6]); }
+}
+function dataCenter(g: Geo, v: number) {
+  pave(g, 0xd6d3d1); plinth(g, 0, -0.4, 7.4, 6.6, CONC);
+  g.box(0, 0.45, -0.4, 7.4, 7.5, 6.6, [0xf1f5f9, 0x1f2937, 0xe2e8f0][v % 3], { top: 0x4b5563 });
+  for (let f = 0; f < 4; f++) for (let s = 0; s < 4; s++) g.facadeQuad(0, -0.4, 7.4, 6.6, s, -3.4, 3.4, 1.0 + f * 1.7, 1.15 + f * 1.7, 0.05, 0x22d3ee, 0.9);
+  for (let k = 0; k < 6; k++) { const x = -2.8 + (k % 3) * 2.8, z = -2.2 + Math.floor(k / 3) * 3.2; g.box(x, 7.95, z, 1.8, 0.9, 1.8, 0x9ca3af); if (g.hi) g.cyl(x, 8.85, z, 0.7, 0.05, 0x374151, 12, 0x374151); }
+  if (g.hi) fence(g, S - 0.6, S - 0.6, 2.2, 0x9ca3af);
+}
+function heavyComplex(g: Geo, v: number) {
+  pave(g, 0x8d8a82);
+  g.box(-1.6, 0, -1.6, 4.6, 10, 4.6, [0x7d8597, 0x6c757d, 0x8d99ae][v % 3], { top: 0x343a40 }); grid(g, -1.6, -1.6, 4.6, 4.6, 0, 3, 3.3, GLASS, 0xadb5bd, 1.5, 0.5, v);
+  g.box(2.4, 0, 0, 2.8, 5, 7.2, 0xadb5bd, { top: 0x495057 });
+  g.cyl(-2.6, 0, 2.8, 1.0, 12, 0xe9ecef, 12, 0xced4da); g.cyl(-0.4, 0, 2.8, 1.0, 12, 0xe9ecef, 12, 0xced4da);
+  g.cyl(2.4, 5, -2.4, 0.5, 14, 0xdee2e6, 10, 0x111827); for (const y of [9, 15]) g.cyl(2.4, y, -2.4, 0.56, 0.5, 0xe63946, 10, 0xe63946);
+  if (g.hi) { g.box(-1.5, 11, 2.8, 2.6, 0.4, 0.4, 0x9ca3af); g.box(0.6, 7, 0, 0.4, 0.4, 3, 0x9ca3af); }
+}
+
+// ---------- offices: 7 shapes × 3 heights
+function officeShape(g: Geo, v: number, level: number) {
+  const shape = Math.floor(v / 1) % 7;
+  const floors = level === 1 ? 3 + (v % 2) : level === 2 ? 7 + (v % 3) : 15 + (v % 4) * 3;
+  const glass = [0x6fb7e6, 0x58c4dd, 0x8aa2f5, 0x5fd3bf, 0x9cc9f0, 0x93c5fd, 0x67e8f9][v % 7];
+  const frame = [0x2d3748, 0xf1f5f9, 0x1e293b, 0x64748b, 0xe2e8f0, 0x334155, 0xcbd5e1][(v + level) % 7];
+  pave(g); plinth(g, 0, 0, 7.2, 7.2, 0x8d99ae);
+  switch (shape) {
+    case 0: office(g, v, floors, level === 3 ? 6.4 : 6.8); return;
+    case 1: { // round glass tower
+      g.cyl(0, 0.45, 0, 3.4, 3.4, frame, 18, frame);
+      g.cyl(0, 3.85, 0, 3.1, floors * 3.4, glass, 18, 0x1f2937, 3.1, 0.7);
+      for (let f = 1; f <= floors; f++) g.cyl(0, 3.85 + f * 3.4 - 0.1, 0, 3.18, 0.2, frame, 18, frame);
+      if (g.hi) g.cyl(0, 3.95 + floors * 3.4, 0, 0.12, 6, 0xe5e7eb); return; }
+    case 2: { // twin slabs
+      for (const sx of [-1.9, 1.9]) { g.tower(sx, 0.45, 0, 3.0, 6.4, floors, 3.4, frame, glass, { top: 0x1f2937, seed: v + sx, bands: true, glowP: 0.7 }); }
+      g.box(0, 0.45, 0, 1.0, 3.6, 4, GLASS2, { glow: 0.8 }); return; }
+    case 3: { // slanted roof
+      g.tower(0, 0.45, 0, 6.4, 6.4, floors, 3.4, frame, glass, { top: frame, seed: v, bands: true, glowP: 0.75 });
+      const y = 0.75 + floors * 3.4;
+      g.quad([-3.2, y, 3.2], [3.2, y, 3.2], [3.2, y + 4, -3.2], [-3.2, y + 4, -3.2], glass, 0.4);
+      g.quad([-3.2, y, 3.2], [-3.2, y + 4, -3.2], [-3.2, y, -3.2], [-3.2, y, -3.2], frame); g.quad([3.2, y, 3.2], [3.2, y, -3.2], [3.2, y + 4, -3.2], [3.2, y + 4, -3.2], frame); return; }
+    case 4: { // stacked boxes, alternately rotated
+      for (let f = 0; f < floors; f += 2) { const w = f % 4 ? 6.0 : 5.0, d = f % 4 ? 5.0 : 6.4; g.box(0, 0.45 + f * 3.3, 0, w, Math.min(2, floors - f) * 3.3, d, frame); g.facadeQuad(0, 0, w, d, f % 4 ? 0 : 1, -w / 2 + 0.2, w / 2 - 0.2, 0.75 + f * 3.3, 0.45 + (f + Math.min(2, floors - f)) * 3.3 - 0.3, 0.05, glass, 0.8); g.facadeQuad(0, 0, w, d, f % 4 ? 2 : 3, -w / 2 + 0.2, w / 2 - 0.2, 0.75 + f * 3.3, 0.45 + (f + Math.min(2, floors - f)) * 3.3 - 0.3, 0.05, glass, 0.8); }
+      return; }
+    case 5: { // atrium with green core
+      g.tower(0, 0.45, 0, 6.6, 6.6, floors, 3.4, frame, glass, { top: 0x1f2937, seed: v + 2, bands: true, glowP: 0.7 });
+      for (let f = 2; f < floors; f += 3) for (let s = 0; s < 4; s++) g.facadeBox(0, 0, 6.6, 6.6, s, 0, 0.45 + f * 3.4, 4, 0.5, 0.6, 0x4caf3c);
+      if (g.hi) g.blob(0, 0.75 + floors * 3.4, 0, 2.2, 1.6, 0x4caf3c); return; }
+    default: { // tapering crown
+      g.tower(0, 0.45, 0, 6.4, 6.4, Math.ceil(floors * 0.8), 3.4, frame, glass, { top: frame, seed: v + 4, bands: true, glowP: 0.75 });
+      const y = 0.75 + Math.ceil(floors * 0.8) * 3.4;
+      g.pyramid(0, y, 0, 6.2, 6.2, 6 + level * 2, glass);
+      if (g.hi) g.cyl(0, y + 6 + level * 2, 0, 0.1, 4, 0xe5e7eb);
+    }
+  }
+}
+
+const RES1 = [house, house, house, bungalow, fachwerk, cubeHouse, doubleHouse, villa];
+const RES2 = [townhouse, townhouse, rowHouses, brickBlock, altbau, woodBlock, courtyard];
+const RES3 = [apartmentTower, apartmentTower, roundTower, steppedTower, twinTowers, glassResidential, brickTower, greenTower];
+const COM1 = [shop, shop, cafe, kiosk, gasStation, supermarket, bakery, pharmacy];
+const COM2 = [shopHouse, shopHouse, hotelSmall, cinema, deptStore, fastFood, restaurant, gym];
+const COM3 = [mall, mall, hotelTower, arcade, podiumTower, neonBlock, roofGardenStore, conference];
+const IND1 = [shed, shed, warehouse, sawmill, greenhouse, recycling, workshop, tankYard];
+const IND2 = [factory, factory, brewery, carFactory, foodPlant, metalworks, printHall, chemical];
+const IND3 = [plant, plant, refinery, steelworks, logistics, dataCenter, heavyComplex];
+/** number of building variants per zone level */
+export const VARIANTS = 8;
+function pickDesign(list: ((g: Geo, v: number) => void)[], v: number) { return list[v % list.length]; }
+
 /** returns geometry for an archetype key */
 export function buildArchetype(key: string, hi = true): THREE.BufferGeometry {
   const g = new Geo(hi);
   const [kind, a, b, c] = key.split('_');
   if (kind === 'z') {
     const type = +a, level = +b, v = +c;
-    if (type === Zone.Res) (level === 1 ? house : level === 2 ? townhouse : apartmentTower)(g, v);
-    else if (type === Zone.Com) (level === 1 ? shop : level === 2 ? shopHouse : mall)(g, v);
-    else if (type === Zone.Ind) (level === 1 ? shed : level === 2 ? factory : plant)(g, v);
-    else if (type === Zone.Office) office(g, v, level === 1 ? 3 + (v % 2) : level === 2 ? 7 + (v % 3) : 16 + (v % 4) * 3, level === 3 ? 6.4 : 6.8);
+    const L = (a: typeof RES1, b: typeof RES1, c: typeof RES1) => pickDesign(level === 1 ? a : level === 2 ? b : c, v);
+    if (type === Zone.Res) L(RES1, RES2, RES3)(g, v);
+    else if (type === Zone.Com) L(COM1, COM2, COM3)(g, v);
+    else if (type === Zone.Ind) L(IND1, IND2, IND3)(g, v);
+    else if (type === Zone.Office) officeShape(g, v, level);
     else if (type === Zone.Farm) (level === 0 ? farmField : barn)(g, v);
   } else if (kind === 's') svcModel(g, a, +(b || 0));
   return g.build();
@@ -436,5 +983,5 @@ export function rotorGeometry(): THREE.BufferGeometry {
 /** key of a zone building archetype */
 export function zoneKey(type: number, level: number, variant: number): string {
   if (type === Zone.Farm) return `z_${type}_${variant === 1 ? 1 : 0}_${variant % 3}`;
-  return `z_${type}_${level}_${variant % 3}`;
+  return `z_${type}_${level}_${variant % VARIANTS}`;
 }

@@ -44,7 +44,7 @@ const tabs: Record<string, () => string> = {
   w: () => FAN_WISHES.map((w) => `<div class="wish ${w.status}">${icon(w.status === 'drin' ? 'check' : 'star', 16)}<span>${w.wish}</span><em>${w.status === 'drin' ? 'im Spiel' : w.phase}</em></div>`).join(''),
   h: () => `<table class="keys">${[
     ['W A S D / Pfeile', 'Kamera bewegen'], ['Q / E', 'Kamera drehen'], ['R / F', 'Kamera neigen'], ['Mausrad', 'Zoomen'], ['Rechte Maustaste', 'Drehen & Neigen'],
-    ['Mittlere Maustaste', 'Verschieben'], ['Leertaste', 'Pause'], ['1 / 2 / 3', 'Spieltempo'], ['B', 'Abriss'], ['R (beim Platzieren)', 'Gebäude drehen'], ['Esc', 'Werkzeug abbrechen'], ['F11', 'Vollbild'],
+    ['Mittlere Maustaste', 'Verschieben'], ['Leertaste', 'Pause'], ['1 / 2 / 3', 'Spieltempo'], ['B', 'Abriss'], ['Entf', 'Objekt unter der Maus entfernen'], ['R (beim Platzieren)', 'Gebäude drehen'], ['Esc', 'Werkzeug abbrechen'], ['F11', 'Vollbild'],
   ].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table>`,
 };
 const showTab = (t: string) => { tb.innerHTML = tabs[t](); document.querySelectorAll('[data-t]').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.t === t)); };

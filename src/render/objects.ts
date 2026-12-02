@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { N, CELL, Zone } from '../config';
 import { City, Building } from '../city/city';
 import { Traffic } from '../city/traffic';
+import { Citizens } from '../city/citizens';
 import { Geo, glowMaterial } from './geo';
 import { buildArchetype, rotorGeometry, zoneKey } from './archetypes';
 import { hash01 } from '../core/rng';
@@ -62,30 +63,19 @@ export class ObjectsView {
   lodDist = 380;
   private cVer = -1;
   private props = new Map<string, Pool>();
-  private carPool: Pool; private truckPool: Pool;
+  private carPools: Pool[] = []; private walkPool!: Pool;
   private rotors: Pool;
   private rotorList: { x: number; y: number; z: number; rot: number; yaw: number }[] = [];
   private bVer = -1; private season = -1; private tVer = -1; private pVer = -1;
   hiddenId = -1; // building being moved/selected
 
-  constructor(public c: City, public traffic: Traffic) {
+  constructor(public c: City, public traffic: Traffic, public citizens: Citizens) {
     // trees: conifer, broadleaf, palm
     const tm = glowMaterial({ roughness: 0.85 });
     for (let sp = 0; sp < 5; sp++) this.trees.push(new LodPool(treeGeometry(sp, true), treeGeometry(sp, false), tm, 8192, this.group));
-    // cars
-    const car = new Geo(); car.box(0, 0.35, 0, 1.8, 0.75, 4.2, 0xffffff); car.box(0, 1.1, -0.2, 1.6, 0.6, 2.2, 0xffffff);
-    car.box(0, 1.1, -0.2, 1.64, 0.5, 2.0, 0x22303f); car.box(0, 1.7, -0.2, 1.5, 0.06, 1.9, 0xffffff);
-    car.box(0, 0.25, 2.12, 1.7, 0.25, 0.1, 0x9ca3af); car.box(0, 0.25, -2.12, 1.7, 0.25, 0.1, 0x9ca3af);
-    for (const sx of [-0.95, 0.95]) car.box(sx, 1.0, 0.7, 0.08, 0.12, 0.25, 0xffffff);
-    car.facadeQuad(0, 0, 1.8, 4.2, 0, -0.75, -0.45, 0.6, 0.85, 0.02, 0xfff7d6, 1); car.facadeQuad(0, 0, 1.8, 4.2, 0, 0.45, 0.75, 0.6, 0.85, 0.02, 0xfff7d6, 1);
-    car.facadeQuad(0, 0, 1.8, 4.2, 2, -0.75, -0.45, 0.6, 0.8, 0.02, 0xdc2626, 0.6); car.facadeQuad(0, 0, 1.8, 4.2, 2, 0.45, 0.75, 0.6, 0.8, 0.02, 0xdc2626, 0.6);
-    for (const [x, z] of [[-0.85, 1.3], [0.85, 1.3], [-0.85, -1.3], [0.85, -1.3]]) { car.box(x, 0, z, 0.3, 0.66, 0.66, 0x1a1a1a); car.box(x * 1.06, 0.18, z, 0.04, 0.3, 0.3, 0xd1d5db); }
-    const truck = new Geo(); truck.box(0, 0.5, 1.9, 2.2, 2.0, 1.8, 0x2563eb); truck.box(0, 1.5, 2.0, 2.24, 0.8, 1.4, 0x22303f); truck.box(0, 0.5, -0.9, 2.3, 2.8, 4.4, 0xffffff);
-    truck.box(0, 3.3, -0.9, 2.3, 0.1, 4.4, 0xe63946); truck.box(0, 0.3, 0.0, 2.0, 0.3, 7.4, 0x374151);
-    for (const z of [2.0, -0.4, -2.3]) for (const x of [-1.0, 1.0]) truck.box(x, 0, z, 0.35, 0.85, 0.85, 0x1a1a1a);
-    truck.facadeQuad(0, 1.9, 2.2, 1.8, 0, -0.9, -0.55, 0.8, 1.05, 0.02, 0xfff7d6, 1); truck.facadeQuad(0, 1.9, 2.2, 1.8, 0, 0.55, 0.9, 0.8, 1.05, 0.02, 0xfff7d6, 1);
-    this.carPool = new Pool(car.build(), this.mat, 512); this.truckPool = new Pool(truck.build(), this.mat, 128);
-    this.group.add(this.carPool.mesh, this.truckPool.mesh);
+    // vehicles (7 car models + delivery truck) and pedestrians
+    for (let m = 0; m < 8; m++) { const p = new Pool(vehicleGeometry(m), this.mat, m === 7 ? 96 : 160); this.carPools.push(p); this.group.add(p.mesh); }
+    this.walkPool = new Pool(personGeometry(), this.mat, 256); this.group.add(this.walkPool.mesh);
     this.rotors = new Pool(rotorGeometry(), this.mat, 64);
     this.group.add(this.rotors.mesh);
   }
@@ -119,7 +109,7 @@ export class ObjectsView {
     if (dirty || (this.lodTimer > 0.4 && Math.hypot(cam.x - this.lodAt.x, cam.z - this.lodAt.z) > 25)) this.assignLod(cam);
     if (this.pVer !== c.propsVersion || this.tVer !== terrainVersion) this.rebuildProps();
     this.season = season; this.tVer = terrainVersion;
-    this.updateCars();
+    this.updateCars(time);
     this.updateRotors(time);
     void dt;
   }
@@ -206,18 +196,30 @@ export class ObjectsView {
     for (const p of this.props.values()) p.end();
   }
 
-  private updateCars() {
-    const cp = this.carPool, tp = this.truckPool;
-    cp.begin(); tp.begin();
+  private updateCars(time: number) {
+    for (const p of this.carPools) p.begin();
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const col = new THREE.Color();
     for (const car of this.traffic.cars) {
       q.setFromAxisAngle(up, car.yaw);
+      s.setScalar(Math.max(0.001, car.scale));
       m.compose(v.set(car.x, car.y, car.z), q, s);
       col.set(car.color);
-      (car.kind === 1 ? tp : cp).add(this.group, m, col, 1);
+      this.carPools[Math.min(7, car.model)].add(this.group, m, col, car.park > 0 ? 0 : 1);
     }
-    cp.end(); tp.end();
+    for (const p of this.carPools) p.end();
+    // pedestrians – walking bob + slight sway
+    const wp = this.walkPool; wp.begin();
+    s.setScalar(1);
+    for (const w of this.citizens.walkers) {
+      const ci = this.citizens.list.get(w.cid);
+      const ph = time * 9 * w.speed + w.cid;
+      q.setFromAxisAngle(up, w.yaw + Math.sin(ph) * 0.06);
+      m.compose(v.set(w.x, w.y + Math.abs(Math.sin(ph)) * 0.08, w.z), q, s);
+      col.set(ci ? ci.shirt : 0xffffff);
+      wp.add(this.group, m, col, 0);
+    }
+    wp.end();
   }
 
   private updateRotors(time: number) {
@@ -232,6 +234,44 @@ export class ObjectsView {
   static archetype(b: Pick<Building, 'kind' | 'svc' | 'type' | 'level' | 'variant'>): THREE.BufferGeometry {
     return buildArchetype(b.kind === 'svc' ? `s_${b.svc}_0` : zoneKey(b.type, b.level, b.variant));
   }
+}
+
+/** vehicle models: 0 sedan, 1 hatchback, 2 SUV, 3 estate, 4 van, 5 pickup, 6 taxi, 7 delivery truck (white parts take the instance colour) */
+export function vehicleGeometry(m: number): THREE.BufferGeometry {
+  const g = new Geo(true), W = 0xffffff, GL = 0x22303f, T = 0x1a1a1a, CH = 0xd1d5db;
+  const wheels = (len: number, w: number, r = 0.33) => { for (const z of [len / 2 - 0.85, -len / 2 + 0.85]) for (const x of [-w / 2, w / 2]) { g.box(x, 0, z, 0.28, r * 2, r * 2, T); g.box(x * 1.06, r * 0.55, z, 0.04, r * 0.9, r * 0.9, CH); } };
+  const lights = (len: number, w: number, y: number) => {
+    g.facadeQuad(0, 0, w, len, 0, -w / 2 + 0.12, -w / 2 + 0.45, y, y + 0.22, 0.02, 0xfff7d6, 1); g.facadeQuad(0, 0, w, len, 0, w / 2 - 0.45, w / 2 - 0.12, y, y + 0.22, 0.02, 0xfff7d6, 1);
+    g.facadeQuad(0, 0, w, len, 2, -w / 2 + 0.12, -w / 2 + 0.45, y, y + 0.2, 0.02, 0xdc2626, 0.6); g.facadeQuad(0, 0, w, len, 2, w / 2 - 0.45, w / 2 - 0.12, y, y + 0.2, 0.02, 0xdc2626, 0.6);
+  };
+  const cabin = (len: number, w: number, y: number, h: number, zc: number) => { g.box(0, y, zc, w - 0.15, h, len, W); g.box(0, y + 0.05, zc, w - 0.1, h - 0.15, len - 0.2, GL); g.box(0, y + h, zc, w - 0.25, 0.05, len - 0.25, W); };
+  switch (m) {
+    case 0: g.box(0, 0.3, 0, 1.8, 0.7, 4.4, W); cabin(2.3, 1.8, 1.0, 0.62, -0.2); wheels(4.4, 1.8); lights(4.4, 1.8, 0.65); break;           // sedan
+    case 1: g.box(0, 0.3, 0.1, 1.7, 0.7, 3.6, W); cabin(2.0, 1.7, 1.0, 0.68, -0.35); wheels(3.6, 1.7, 0.31); lights(3.6, 1.7, 0.65); break;   // hatchback
+    case 2: g.box(0, 0.45, 0, 1.95, 0.9, 4.6, W); cabin(2.9, 1.95, 1.35, 0.75, -0.35); g.box(0, 2.13, -0.4, 1.5, 0.08, 2.2, 0x374151); wheels(4.6, 1.95, 0.42); lights(4.6, 1.95, 0.9); break; // SUV
+    case 3: g.box(0, 0.3, 0, 1.8, 0.7, 4.7, W); cabin(3.3, 1.8, 1.0, 0.62, -0.5); g.box(0, 1.65, -0.5, 1.4, 0.06, 2.8, 0x6b7280); wheels(4.7, 1.8); lights(4.7, 1.8, 0.65); break; // estate
+    case 4: g.box(0, 0.35, 0, 2.0, 2.0, 5.0, W); g.box(0, 1.35, 2.25, 1.95, 0.75, 0.55, GL); g.facadeQuad(0, 0, 2.0, 5.0, 1, -1.2, 1.6, 1.4, 2.0, 0.02, GL, 0.2); wheels(5.0, 2.0, 0.36); lights(5.0, 2.0, 0.75); break; // van
+    case 5: g.box(0, 0.4, 0, 1.95, 0.8, 5.0, W); cabin(2.0, 1.95, 1.2, 0.72, 0.6); g.box(0, 1.2, -1.45, 1.95, 0.35, 2.1, W); g.box(0, 1.2, -1.45, 1.7, 0.36, 1.9, 0x3f3f46); wheels(5.0, 1.95, 0.4); lights(5.0, 1.95, 0.85); break; // pickup
+    case 6: g.box(0, 0.3, 0, 1.8, 0.7, 4.4, 0xffd23f); cabin(2.3, 1.8, 1.0, 0.62, -0.2); g.box(0, 1.67, -0.2, 0.7, 0.28, 0.35, 0xfff3b0, { glow: 1 }); wheels(4.4, 1.8); lights(4.4, 1.8, 0.65); break; // taxi
+    default: // delivery truck
+      g.box(0, 0.5, 2.3, 2.2, 2.0, 1.8, 0x2563eb); g.box(0, 1.5, 2.4, 2.24, 0.8, 1.4, GL); g.box(0, 0.5, -0.9, 2.3, 2.8, 4.6, W);
+      g.box(0, 3.3, -0.9, 2.3, 0.1, 4.6, 0xe63946); g.box(0, 0.3, 0.2, 2.0, 0.3, 7.6, 0x374151);
+      for (const z of [2.4, -0.4, -2.4]) for (const x of [-1.0, 1.0]) g.box(x, 0, z, 0.35, 0.85, 0.85, T);
+      g.facadeQuad(0, 3.2, 2.2, 1.8, 0, -0.9, -0.55, 0.8, 1.05, 0.02, 0xfff7d6, 1); g.facadeQuad(0, 3.2, 2.2, 1.8, 0, 0.55, 0.9, 0.8, 1.05, 0.02, 0xfff7d6, 1);
+  }
+  return g.build(false);
+}
+
+/** low-poly person (shirt is white → instance colour) */
+export function personGeometry(): THREE.BufferGeometry {
+  const g = new Geo(true);
+  g.box(-0.13, 0, 0, 0.18, 0.85, 0.22, 0x2f3e56); g.box(0.13, 0, 0, 0.18, 0.85, 0.22, 0x2f3e56);   // legs
+  g.box(0, 0.85, 0, 0.5, 0.65, 0.3, 0xffffff);                                                     // shirt
+  g.box(-0.31, 0.95, 0, 0.12, 0.55, 0.16, 0xffffff); g.box(0.31, 0.95, 0, 0.12, 0.55, 0.16, 0xffffff); // arms
+  g.blob(0, 1.5, 0, 0.17, 0.38, 0xf1c27d);                                                         // head
+  g.box(0, 1.78, -0.02, 0.3, 0.1, 0.3, 0x4a3426);                                                  // hair
+  g.box(-0.13, 0, 0.04, 0.2, 0.1, 0.3, 0x1f2937); g.box(0.13, 0, 0.04, 0.2, 0.1, 0.3, 0x1f2937);    // shoes
+  return g.build(false);
 }
 
 /** tree species 0 conifer, 1 broadleaf, 2 palm – crowns white (tinted per instance) */

@@ -6,15 +6,18 @@ import { icon } from './icons';
 import { ROADS, ZONE_NAMES, ZONE_COLORS, N, CELL, Zone } from '../config';
 import { SERVICES, SVC, PROPS, MILESTONES, LOANS, SEASONS, ZONE_CAP, UNLOCK_ZONE, UNLOCK_ROAD } from '../city/defs';
 import { INFO_VIEWS, InfoView } from '../render/overlay';
+import { CAR_MODELS } from '../city/citizens';
 import { SLOTS, SLOT_NAMES, saveGame, loadGame, listSaves, Slot, saveSetting } from '../storage/save';
 import { FAN_WISHES, PATCHNOTES, GAME_VERSION } from '../data/patchnotes';
 import { platform } from '../platform';
 import { Quality } from '../render/scene';
+import { audio } from '../audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 const h = (html: string) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild as HTMLElement; };
 const eur = (v: number) => Math.round(v).toLocaleString('de-DE') + ' €';
 const num = (v: number) => Math.round(v).toLocaleString('de-DE');
+const fmtH = (h: number) => `${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 
 type Cat = 'roads' | 'zones' | 'supply' | 'services' | 'parks' | 'terrain' | 'info';
 const CATS: { id: Cat | 'bulldoze'; name: string; icon: string }[] = [
@@ -116,6 +119,7 @@ export class Hud {
       else if (e.key === '1' || e.key === '2' || e.key === '3') { g.setSpeed(+e.key); this.refresh(); }
       else if (e.key === 'Escape') { if (g.photo) this.photo(false); else if (this.panel) this.openPanel(''); else { this.cat = ''; g.setTool({ kind: 'inspect' }); g.setInfo(''); this.renderTray(); } }
       else if (e.key === 'r' && (g.tool.kind === 'svc' || g.tool.kind === 'prop')) g.rotateTool();
+      else if (e.key === 'Delete') { g.deleteAtCursor(); e.preventDefault(); }
       else if (e.key === 'b') { g.setTool({ kind: 'bulldoze' }); this.cat = ''; this.renderTray(); }
     });
   }
@@ -151,6 +155,7 @@ export class Hud {
     tray.innerHTML = html;
     tray.classList.toggle('open', !!html);
     tray.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.onclick = () => {
+      audio.sfx('click');
       if (b.dataset.lock) { this.toast(`Gesperrt – ${b.dataset.lock.replace('ab', 'wird ab')} freigeschaltet`, 'info'); return; }
       const k = b.dataset.k!;
       let tool: Tool = { kind: 'inspect' };
@@ -188,7 +193,7 @@ export class Hud {
     this.root.querySelectorAll<HTMLElement>('[data-sp]').forEach((b) => b.classList.toggle('on', +b.dataset.sp! === g.speed));
     // notices → toasts
     const fresh = c.notices.filter((n) => n.id > this.lastNotice);
-    for (const n of fresh.slice(-3)) this.toast(n.text, n.kind);
+    for (const n of fresh.slice(-3)) { this.toast(n.text, n.kind); if (n.text.startsWith('Meilenstein')) audio.sfx('chime'); }
     if (c.notices.length) this.lastNotice = c.notices[c.notices.length - 1].id;
     const badge = $('#nbadge', this.root); badge.textContent = c.notices.filter((n) => c.day - n.day < 30).length ? '•' : '';
     if (this.panel && this.panel !== 'menu' && this.panel !== 'saves') this.renderPanel();
@@ -276,6 +281,27 @@ export class Hud {
         ${b.level < 3 && b.type !== Zone.Farm ? `<p class="muted small">Nächste Stufe: Zufriedenheit ≥ ${[0, 55, 68][b.level]} %, Grundstückswert ≥ ${[0, 30, 52][b.level]}, Strom + Wasser${b.level === 2 ? ', Feuerwehr' + (res ? ' und Schule' : '') + ' in der Nähe' : ''}.</p>` : ''}
         <button class="btn danger" id="demolish">${icon('bulldoze', 16)} Abreißen</button>`;
     }
+    if (s.kind === 'citizen') {
+      const ci = g.citizens.list.get(s.id);
+      if (!ci) return `<header>${icon('people')}<h2>Bürger</h2>${close}</header><p class="muted">Ist weggezogen.</p>`;
+      const home = c.buildings[ci.home], work = ci.work >= 0 ? c.buildings[ci.work] : null;
+      const bname = (b: typeof home) => !b ? '–' : b.kind === 'svc' ? SVC[b.svc].name : `${ZONE_NAMES[b.type]} · Stufe ${b.level}`;
+      const kinds = { worker: 'Berufstätig', student: 'Schüler:in / Student:in', senior: 'Rentner:in', kid: 'Kind' };
+      const veh = ci.car >= 0 ? CAR_MODELS[ci.car] : 'kein Auto (zu Fuß)';
+      const happy = home ? Math.round(home.happy) : 50;
+      return `<header>${icon('people')}<h2>${ci.name}</h2>${close}</header>
+        <div class="alert">${g.citizens.statusText(ci)}</div>
+        <div class="kv"><span>Alter</span><b>${ci.age} Jahre</b></div>
+        <div class="kv"><span>Lebensphase</span><b>${kinds[ci.kind]}</b></div>
+        <div class="kv"><span>Beruf</span><b>${ci.job}</b></div>
+        <div class="kv"><span>Wohnt in</span><b>${bname(home)}</b></div>
+        <div class="kv"><span>Arbeitet in</span><b>${work ? bname(work) : ci.kind === 'worker' ? 'sucht Arbeit' : '–'}</b></div>
+        <div class="kv"><span>Fahrzeug</span><b>${veh}</b></div>
+        ${ci.kind === 'worker' ? `<div class="kv"><span>Arbeitszeit</span><b>${fmtH(ci.leave)} – ${fmtH(ci.back)} Uhr</b></div>` : ''}
+        <div class="kv"><span>Zufriedenheit</span><b>${happy} %</b></div>
+        <h3>Tagebuch</h3>${ci.log.map((l) => `<div class="kv"><span>${l.slice(0, 5)}</span><b>${l.slice(6)}</b></div>`).join('') || '<p class="muted small">Noch nichts erlebt.</p>'}
+        <div class="trow" style="margin-top:12px"><button class="btn" id="follow">${icon('camera', 16)} ${g.follow === ci.id ? 'Folgen beenden' : 'Kamera folgt'}</button>${home ? `<button class="btn" id="gohome">${icon('home', 16)} Zuhause</button>` : ''}</div>`;
+    }
     if (s.kind === 'road') {
       const r = ROADS[c.road[s.z * N + s.x]];
       const load = g.traffic.load[s.z * N + s.x];
@@ -360,12 +386,15 @@ export class Hud {
       <button class="btn" data-m="save">${icon('save', 16)} Speichern</button>
       <button class="btn" data-m="load">${icon('update', 16)} Laden</button>
       <h3>Grafik</h3><div class="trow wrap">${(['niedrig', 'mittel', 'hoch', 'ultra'] as Quality[]).map((k) => `<button class="chip ${q === k ? 'on' : ''}" data-q="${k}">${k}</button>`).join('')}</div>
+      <h3>Sound</h3>
+      <div class="slider"><span>Musik</span><input type="range" min="0" max="100" value="${Math.round(audio.musicVol * 100)}" id="vmus"><b>${Math.round(audio.musicVol * 100)} %</b></div>
+      <div class="slider"><span>Effekte</span><input type="range" min="0" max="100" value="${Math.round(audio.sfxVol * 100)}" id="vsfx"><b>${Math.round(audio.sfxVol * 100)} %</b></div>
       <h3>Stadt</h3><div class="slider"><span>Name</span><input type="text" id="cityname" value="${this.g.c.name.replace(/"/g, '&quot;')}" maxlength="28"></div>
       <button class="btn" data-m="wishes">${icon('heart', 16)} Fan-Wünsche & Roadmap</button>
       ${platform.app ? `<button class="btn" data-m="update">${icon('update', 16)} Nach Updates suchen</button>` : ''}
       <button class="btn" data-m="main">${icon('home', 16)} Hauptmenü (speichert automatisch)</button>
       ${platform.desktop ? `<button class="btn" data-m="launcher">${icon('close', 16)} Zum Launcher (speichert automatisch)</button>` : ''}
-      <p class="muted small">Version ${GAME_VERSION} · Steuerung: WASD/Pfeile bewegen, Q/E drehen, R/F neigen, Mausrad zoomen, Leertaste Pause, 1–3 Tempo, B Abriss, Esc Abbrechen. F11 Vollbild. Touch: 1 Finger ziehen/bauen, 2 Finger schieben/zoomen/drehen, 3 Finger neigen.</p>
+      <p class="muted small">Version ${GAME_VERSION} · Steuerung: WASD/Pfeile bewegen, Q/E drehen, R/F neigen, Mausrad zoomen, Leertaste Pause, 1–3 Tempo, B Abriss, Entf löscht das Objekt unter der Maus, Esc Abbrechen. F11 Vollbild. Touch: 1 Finger ziehen/bauen, 2 Finger schieben/zoomen/drehen, 3 Finger neigen.</p>
     </div>`;
   }
 
@@ -381,7 +410,16 @@ export class Hud {
       const b = (g.selected as { b: { x: number; z: number } }).b;
       c.bulldozeCell(b.x, b.z); g.traffic.roadsChanged(); g.sim.updateFields(true); g.select(null); this.refresh();
     };
+    const fo = $('#follow', el);
+    if (fo && g.selected?.kind === 'citizen') fo.onclick = () => { const id = (g.selected as { id: number }).id; g.follow = g.follow === id ? -1 : id; if (g.follow >= 0 && g.cam.dist > 140) g.cam.dist = 90; this.renderPanel(); };
+    const gh = $('#gohome', el);
+    if (gh && g.selected?.kind === 'citizen') gh.onclick = () => { const ci = g.citizens.list.get((g.selected as { id: number }).id); const b = ci && c.buildings[ci.home]; if (b) { g.follow = -1; g.cam.jump((b.x + 0.5) * CELL, (b.z + 0.5) * CELL, 90); } };
     el.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => b.onclick = () => { g.sc.setQuality(b.dataset.q as Quality); saveSetting('quality', b.dataset.q); this.renderPanel(); });
+    for (const [id, set, key] of [['#vmus', (v: number) => audio.setMusic(v), 'musicVol'], ['#vsfx', (v: number) => audio.setSfx(v), 'sfxVol']] as [string, (v: number) => void, string][]) {
+      const sl = $<HTMLInputElement>(id, el); if (!sl) continue;
+      sl.oninput = () => { set(+sl.value / 100); sl.nextElementSibling!.textContent = sl.value + ' %'; };
+      sl.onchange = () => { saveSetting(key, +sl.value / 100); audio.sfx('click'); };
+    }
     const cn = $<HTMLInputElement>('#cityname', el); if (cn) cn.onchange = () => { c.name = cn.value.trim() || c.name; };
     el.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) => b.onclick = async () => {
       const m = b.dataset.m;
