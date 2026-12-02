@@ -1,0 +1,35 @@
+# Baut die Windows-App (Installer + portable .exe) mit Launcher und legt sie ins Release "live":
+#   MEGACITY-Setup.exe / MEGACITY-Portable.exe (immer gleicher Download-Link).
+# Neue Spielinhalte kommen per Live-Update – die App muss nur neu gebaut werden, wenn sich desktop/ ändert.
+name: Windows App
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['desktop/main.cjs', 'desktop/preload.cjs', 'desktop/package.json', '.github/workflows/windows.yml']
+permissions:
+  contents: write
+jobs:
+  win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: node build.mjs
+      - run: copy dist\index.html desktop\app\ && copy dist\launcher.html desktop\app\ && copy dist\version.json desktop\app\
+        shell: cmd
+      - run: npm install --no-audit --no-fund
+        working-directory: desktop
+      - run: npx electron-builder --win nsis portable --x64 --publish never
+        working-directory: desktop
+      - uses: actions/upload-artifact@v4
+        with: { name: MEGACITY-Windows, path: 'desktop/release/*.exe' }
+      - name: Im Release "live" veröffentlichen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view live >/dev/null 2>&1 || gh release create live --prerelease --title "Live-Updates" --notes "Live-Updates"
+          gh release upload live desktop/release/MEGACITY-Setup.exe desktop/release/MEGACITY-Portable.exe --clobber

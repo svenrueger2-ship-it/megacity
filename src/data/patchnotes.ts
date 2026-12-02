@@ -4,6 +4,16 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.1.1', date: '02.12.2026', title: 'PC-Version mit Launcher',
+    items: [
+      'Neu: Windows-Version (Installer und portable .exe) mit eigenem Launcher',
+      'Launcher: großer Spielen-Button, Update-Anzeige mit Fortschritt, Patchnotes, Fan-Wünsche, Tastenbelegung, Vollbild-Option',
+      'Live-Updates auch auf dem PC: Spiel und Launcher aktualisieren sich beim Start und alle 10 Minuten automatisch (SHA-256-geprüft)',
+      'Im Spiel: „Zum Launcher“ im Menü (speichert automatisch), F11 für Vollbild, Screenshots landen in Bilder/MEGACITY',
+      '„Nach Updates suchen“ im Menü funktioniert jetzt in der Android- und der Windows-App',
+    ],
+  },
+  {
     version: '0.1.0', date: '02.12.2026', title: 'Phase 1 – Die Welt erwacht',
     items: [
       'Prozedurale 3D-Welt (2 × 2 km) mit Bergen, Flüssen, Seen, Küsten, Stränden, Wäldern und Klimazonen – 5 Kartentypen, jede Karte per Seed reproduzierbar',

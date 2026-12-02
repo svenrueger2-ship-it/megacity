@@ -9,3 +9,8 @@ android/app/build/
 android/build/
 *.jks
 *.pass
+desktop/node_modules/
+desktop/release/
+desktop/app/index.html
+desktop/app/launcher.html
+desktop/app/version.json

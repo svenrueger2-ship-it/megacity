@@ -362,9 +362,10 @@ export class Hud {
       <h3>Grafik</h3><div class="trow wrap">${(['niedrig', 'mittel', 'hoch', 'ultra'] as Quality[]).map((k) => `<button class="chip ${q === k ? 'on' : ''}" data-q="${k}">${k}</button>`).join('')}</div>
       <h3>Stadt</h3><div class="slider"><span>Name</span><input type="text" id="cityname" value="${this.g.c.name.replace(/"/g, '&quot;')}" maxlength="28"></div>
       <button class="btn" data-m="wishes">${icon('heart', 16)} Fan-Wünsche & Roadmap</button>
-      ${platform.android ? `<button class="btn" data-m="update">${icon('update', 16)} Nach Updates suchen</button>` : ''}
+      ${platform.app ? `<button class="btn" data-m="update">${icon('update', 16)} Nach Updates suchen</button>` : ''}
       <button class="btn" data-m="main">${icon('home', 16)} Hauptmenü (speichert automatisch)</button>
-      <p class="muted small">Version ${GAME_VERSION} · Steuerung: WASD/Pfeile bewegen, Q/E drehen, R/F neigen, Mausrad zoomen, Leertaste Pause, 1–3 Tempo, B Abriss, Esc Abbrechen. Touch: 1 Finger ziehen/bauen, 2 Finger schieben/zoomen/drehen, 3 Finger neigen.</p>
+      ${platform.desktop ? `<button class="btn" data-m="launcher">${icon('close', 16)} Zum Launcher (speichert automatisch)</button>` : ''}
+      <p class="muted small">Version ${GAME_VERSION} · Steuerung: WASD/Pfeile bewegen, Q/E drehen, R/F neigen, Mausrad zoomen, Leertaste Pause, 1–3 Tempo, B Abriss, Esc Abbrechen. F11 Vollbild. Touch: 1 Finger ziehen/bauen, 2 Finger schieben/zoomen/drehen, 3 Finger neigen.</p>
     </div>`;
   }
 
@@ -388,6 +389,7 @@ export class Hud {
       else if (m === 'load') { this.panel = 'saves'; this.renderPanel(); this.renderSlots($('#panel', this.root), 'load'); }
       else if (m === 'wishes') { this.panel = 'wishes'; this.renderPanel(); }
       else if (m === 'update') { platform.checkUpdate(); this.toast('Suche nach Updates …'); }
+      else if (m === 'launcher') { await saveGame(g, 'auto'); platform.quitToLauncher(); }
       else if (m === 'main') { await saveGame(g, 'auto'); this.panel = ''; this.renderPanel(); this.onMainMenu(); }
     });
   }

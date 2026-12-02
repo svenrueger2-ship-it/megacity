@@ -25,6 +25,6 @@ jobs:
         run: |
           VER=$(node -p "require('./dist/manifest.json').version")
           gh release view live >/dev/null 2>&1 || gh release create live --prerelease --title "Live-Updates" --notes "Wird automatisch aktualisiert. Hier holt sich die App neue Versionen."
-          gh release upload live dist/index.html dist/manifest.json --clobber
+          gh release upload live dist/index.html dist/launcher.html dist/manifest.json --clobber
           gh release edit live --notes "Aktuelle Live-Version: $VER"
           echo "Live-Version $VER veröffentlicht" >> $GITHUB_STEP_SUMMARY

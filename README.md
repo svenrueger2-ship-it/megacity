@@ -6,6 +6,7 @@ Eine einzige HTML-Datei läuft im Browser und in der Android-App; neue Versionen
 ## Starten
 - Browser: `npm install && node build.mjs` → `dist/index.html` öffnen (läuft offline).
 - Android: `MEGACITY-Android.apk` installieren.
+- Windows: `MEGACITY-Setup.exe` (Installer) oder `MEGACITY-Portable.exe` – startet mit Launcher.
 
 ## Entwicklung
 ```bash
@@ -21,6 +22,8 @@ node tests/shot.mjs            # Screenshots (Playwright)
 2. Auf `main` pushen → Workflow **Live-Update** lädt `index.html` + `manifest.json` ins Release `live`.
 3. Die App prüft beim Start (Pflicht-Update) und alle 10 Min., lädt, prüft SHA-256, speichert automatisch und lädt neu.
 4. Nur wenn sich `android/` ändert: `SHELL_API` in `MainActivity.java` erhöhen → Workflow **Android APK** baut die neue APK; alte Apps bieten den Download an.
+
+Windows-App (Launcher + Spiel, Electron) liegt in `desktop/`; Workflow **Windows App** baut Installer + portable .exe. Bei Änderungen am Programm selbst `SHELL_API` in `desktop/main.cjs` **und** `MainActivity.java` erhöhen.
 
 Secrets für signierte APKs: `MEGACITY_KEYSTORE_B64` (base64 von megacity.jks) und `MEGACITY_KEYSTORE_PASSWORD`.
 Lokal ohne Gradle: `tools/build-apk.sh` (aapt2, javac, dx, apksigner).

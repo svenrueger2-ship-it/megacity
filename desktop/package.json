@@ -1,0 +1,60 @@
+{
+  "name": "megacity-desktop",
+  "productName": "MEGACITY",
+  "version": "1.0.0",
+  "description": "PROJECT MEGACITY © BAKUSA",
+  "main": "main.cjs",
+  "author": "BAKUSA",
+  "license": "UNLICENSED",
+  "build": {
+    "appId": "de.bakusa.megacity",
+    "productName": "MEGACITY",
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "icon.png",
+      "app/**"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.png",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "MEGACITY-Portable.exe"
+    },
+    "nsis": {
+      "artifactName": "MEGACITY-Setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "MEGACITY",
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/svenrueger2-ship-it/megacity.git"
+  }
+}

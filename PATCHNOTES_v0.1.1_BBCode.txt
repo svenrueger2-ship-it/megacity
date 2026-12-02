@@ -1,0 +1,26 @@
+[size=150][b]PROJECT MEGACITY – Patch 0.1.1 „PC-Version mit Launcher“[/b][/size]
+[i]02.12.2026[/i]
+
+
+[size=125][b][color=#22d3ee]Neu[/color][/b][/size]
+[list]
+[*][b]Windows-Version[/b]: Installer (MEGACITY-Setup.exe) und portable Version (MEGACITY-Portable.exe)
+[*][b]Launcher[/b] mit großem Spielen-Button, Update-Anzeige mit Fortschrittsbalken, Patchnotes, Fan-Wünschen, Tastenbelegung und Vollbild-Option
+[*][b]Live-Updates auf dem PC[/b]: Spiel und Launcher aktualisieren sich beim Start und alle 10 Minuten automatisch – SHA-256-geprüft, ohne Neuinstallation
+[*]Läuft während eines Updates gerade ein Spiel, wird automatisch gespeichert und an derselben Stelle weitergespielt
+[/list]
+
+
+[size=125][b][color=#22d3ee]Verbessert[/color][/b][/size]
+[list]
+[*]Menü im Spiel: „Zum Launcher“ (speichert automatisch)
+[*]F11 schaltet Vollbild um
+[*]Fotomodus speichert Bilder in der Windows-App unter Bilder\MEGACITY
+[*]„Nach Updates suchen“ funktioniert in Android- und Windows-App
+[/list]
+
+
+[size=125][b][color=#22d3ee]Hinweis[/color][/b][/size]
+[list]
+[*]Benötigt eine neue App-Version nur, wenn sich das Programm selbst ändert – dann bietet die App den Download an
+[/list]

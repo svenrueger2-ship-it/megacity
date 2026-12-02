@@ -64,7 +64,7 @@ async function showMenu() {
         <button class="mbtn" id="m-load" ${saves.length ? '' : 'disabled'}>${icon('save')}<div><b>Laden</b><small>${saves.length} Spielstände</small></div></button>
         <button class="mbtn" id="m-set">${icon('gear')}<div><b>Grafik</b><small id="m-q">${game.sc.quality}</small></div></button>
       </div>
-      <div class="mfoot">v${GAME_VERSION}${platform.android ? ' · Android ' + platform.appVersion() : ''} · Live-Updates aktiv</div>
+      <div class="mfoot">v${GAME_VERSION}${platform.app ? ' · ' + platform.name + '-App' : ''} · Live-Updates aktiv</div>
     </div>
     <div class="mcenter" id="mcenter"></div>
     <div class="mright">
@@ -132,7 +132,8 @@ hud.onMainMenu = () => { showMenu(); };
 // save when the app goes to the background (Android)
 document.addEventListener('visibilitychange', () => { if (document.hidden && !game.menuMode) saveGame(game, 'auto').catch(() => {}); });
 
-// live update from the Android shell: save, then reload into the same game
+platform.onToast((t) => hud.toast(t, 'info'));
+// live update from the Android/Windows shell: save, then reload into the same game
 platform.onLive(async (e) => {
   if (e.state !== 'installed') return;
   hud.toast(`Update ${e.version} installiert${e.title ? ' – ' + e.title : ''}. Spiel wird gespeichert und neu geladen …`, 'good');
