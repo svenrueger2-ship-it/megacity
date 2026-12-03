@@ -1,6 +1,7 @@
 // Game: owns world, simulation, views, camera, tools and the main loop.
 
 import * as THREE from 'three';
+import { isPath } from '../park/leisure';
 import { N, CELL, WORLD, SPEEDS, DAY_SECONDS, CYCLE_SECONDS, ROADS, ZONE_NAMES, WATER_LEVEL, PLOTS, PLOT_CELLS } from '../config';
 import { Terrain, MapPreset } from '../world/terrain';
 import { City, Building } from '../city/city';
@@ -126,6 +127,7 @@ export class Game {
     this.tv = new TerrainView(this.t); this.rv = new RoadView(this.c); this.ov = new ObjectsView(this.c, this.traffic, this.citizens); this.overlay = new Overlay(this.c);
     this.live = new ParkLive(this.c); this.pv = new ParkView(this.c, this.live); this.followGuest = -1;
     this.ov.running = (b) => this.live.running(b);
+    this.ov.riders = (b) => this.live.ridersOf(b);
     this.c.tr.traffic = this.traffic; this.tv2 = new TransitView(this.c, this.sc); this.tv2.thunder = () => audio.sfx('thunder');
     scn.add(this.tv.group, this.rv.group, this.ov.group, this.overlay.group, this.pv.group, this.tv2.group);
     this.sc.outerSea = this.t.preset === 'kueste'; this.sc.outer.position.y = this.sc.outerSea ? -0.4 : 1.2;
@@ -276,7 +278,10 @@ export class Game {
     else if (t.kind === 'coaster') {
       const plan = this.c.lz.stationPlan(t.type, p.cx, p.cz, t.rot);
       this.overlay.previewCells(plan.cells, plan.ok);
-      this.ev.preview(plan.ok ? `Station ${COASTER[t.type].name} · ${this.money(plan.cost)} · R dreht die Fahrtrichtung` : plan.reason, plan.ok);
+      const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][t.rot], ex = p.cx + fx + fz, ez = p.cz + fz - fx;
+      const on = this.c.inside(ex, ez) && isPath(this.c.road[ez * N + ex]);
+      this.overlay.setRing((ex + 0.5) * CELL, (ez + 0.5) * CELL, 3.2, on ? 0x22d3ee : 0xf59e0b);
+      this.ev.preview(plan.ok ? `Station ${COASTER[t.type].name} · ${this.money(plan.cost)} · R dreht die Fahrtrichtung · ${on ? 'Eingang am Weg' : 'Eingang (Ring) mit Weg verbinden'}` : plan.reason, plan.ok);
     } else if (t.kind === 'line') {
       const b = this.c.building(p.cx, p.cz), M = MODE[t.mode];
       const ok = this.c.tr.isStop(b, t.mode);
@@ -309,7 +314,13 @@ export class Game {
     const cx = (plan.x + plan.w / 2) * CELL, cz = (plan.z + plan.d / 2) * CELL;
     this.overlay.setGhost(g, cx, this.t.cellAvg(Math.max(0, plan.x), Math.max(0, plan.z)) + 0.05, cz, t.rot * Math.PI / 2, plan.ok);
     const s = SVC[t.id];
-    this.ev.preview(plan.ok ? `${s.name} · ${this.money(s.cost)} · ${this.money(s.upkeep)}/Monat` : plan.reason, plan.ok);
+    let entTxt = '';
+    if (plan.ent >= 0) {
+      const on = isPath(this.c.road[plan.ent]);
+      this.overlay.setRing(((plan.ent % N) + 0.5) * CELL, (((plan.ent / N) | 0) + 0.5) * CELL, 3.2, on ? 0x22d3ee : 0xf59e0b);
+      entTxt = on ? ' · Eingang am Weg' : ' · Eingang (Ring) mit Weg verbinden';
+    }
+    this.ev.preview(plan.ok ? `${s.name} · ${this.money(s.cost)} · ${this.money(s.upkeep)}/Monat${entTxt}` : plan.reason, plan.ok);
   }
   private dragPreview(p: Pick) {
     const t = this.tool, s = this.dragStart!;

@@ -8,7 +8,11 @@ import { Geo, glowMaterial } from './geo';
 import { personGeometry } from './objects';
 import { buildTrack, resample, F_CHAIN, F_STATION, F_BOOST, F_BRAKE, V3, Coaster, TrackState } from '../park/coaster';
 import { COASTER, THEMES, SPECIES, Species, BIOME } from '../park/defs';
-import { ParkLive, itemSpots } from '../park/live';
+import { ParkLive, itemSpots, CAR_SEATS, CAR_LEN } from '../park/live';
+import { riderBodyGeometry, riderHeadGeometry } from './parkModels';
+import { hasEntrance } from '../city/city';
+import { isPath } from '../park/leisure';
+import { N } from '../config';
 import type { Enclosure } from '../park/leisure';
 
 class IPool {
@@ -41,10 +45,13 @@ export class ParkView {
   private animalPools = new Map<string, IPool>();
   private marker: THREE.Mesh;
   private ghost: THREE.Line;
-  private carLen = 2.6;
+  private carLen = CAR_LEN;
+  private rBody: IPool; private rHead: IPool;
+  private entGroup = new THREE.Group(); private entKey = '';
 
   constructor(public c: City, public live: ParkLive) {
-    this.group.add(this.trackGroup, this.enclGroup);
+    this.group.add(this.trackGroup, this.enclGroup, this.entGroup);
+    this.rBody = new IPool(riderBodyGeometry(), this.mat, 1024, this.group); this.rHead = new IPool(riderHeadGeometry(), this.mat, 1024, this.group);
     for (let k = 0; k < 3; k++) this.guestPools.push(new IPool(personGeometry(k - 1), this.mat, 400, this.group));
     const bg = new Geo(); bg.cyl(0, 1.2, 0.25, 0.01, 1.4, 0xdddddd, 3); bg.blob(0, 2.5, 0.25, 0.32, 0.55, 0xffffff);
     this.balloons = new IPool(bg.build(false), this.mat, 400, this.group);
@@ -57,6 +64,8 @@ export class ParkView {
 
   update(time: number, night: number) {
     if (this.ver !== this.c.lz.version) { this.ver = this.c.lz.version; this.rebuild(); }
+    const ek = `${this.c.lz.version}/${this.c.buildVersion}/${this.c.roadsVersion}`;
+    if (ek !== this.entKey) { this.entKey = ek; this.rebuildEntrances(); }
     this.drawTrains();
     this.drawGuests(time);
     this.drawAnimals(time);
@@ -69,6 +78,37 @@ export class ParkView {
     for (const co of this.c.lz.coasters) this.trackGroup.add(new THREE.Mesh(this.trackGeometry(co), this.mat));
     for (const m of this.trackGroup.children) { m.castShadow = true; m.receiveShadow = true; }
     for (const e of this.c.lz.enclosures) { const m = new THREE.Mesh(this.enclGeometry(e), this.mat); m.receiveShadow = true; m.castShadow = true; this.enclGroup.add(m); }
+  }
+
+  /** entrance gates of all attractions: cyan when a path reaches them, red with a pointer when not */
+  private rebuildEntrances() {
+    for (const o of [...this.entGroup.children]) { this.entGroup.remove(o); (o as THREE.Mesh).geometry?.dispose(); }
+    const g = new Geo(), c = this.c, t = c.t;
+    const gate = (cell: number, tx: number, tz: number, ok: boolean) => {
+      const ex = cell % N, ez = (cell / N) | 0;
+      const ix = Math.sign(tx - ex), iz = ix ? 0 : Math.sign(tz - ez);
+      const dx = (ex + 0.5 + ix * 0.5) * CELL - ix * 0.5, dz = (ez + 0.5 + iz * 0.5) * CELL - iz * 0.5;
+      const lx = -iz, lz = ix, y = t.heightAt(dx, dz);
+      const post = ok ? 0x334155 : 0x7f1d1d, sign = ok ? 0x22d3ee : 0xef4444;
+      for (const o of [-1.9, 1.9]) g.box(dx + lx * o, y, dz + lz * o, 0.25, 3.1, 0.25, post);
+      g.box(dx, y + 3.0, dz, lx ? 4.1 : 0.3, 0.3, lz ? 4.1 : 0.3, post);
+      g.box(dx, y + 3.3, dz, lx ? 2.6 : 0.12, 0.7, lz ? 2.6 : 0.12, sign, { glow: 0.9 });
+      // entrance / exit lanes with a small divider
+      g.box(dx - ix * 1.2, y, dz - iz * 1.2, ix ? 2.2 : 0.1, 0.9, iz ? 2.2 : 0.1, 0x94a3b8);
+      if (!ok) { const cx = (ex + 0.5) * CELL, cz = (ez + 0.5) * CELL, cy = t.heightAt(cx, cz); g.cyl(cx, cy + 4.5, cz, 0.01, 2.0, 0xef4444, 8, 0xef4444, 1.0); g.box(cx, cy + 0.05, cz, 4.5, 0.08, 4.5, 0xef4444, { glow: 0.6 }); }
+    };
+    for (const b of c.buildings) {
+      if (!b || b.kind !== 'svc' || !hasEntrance(b.svc)) continue;
+      const e = c.entranceOf(b); if (e < 0) continue;
+      gate(e, Math.min(b.x + b.w - 1, Math.max(b.x, e % N)), Math.min(b.z + b.d - 1, Math.max(b.z, (e / N) | 0)), isPath(c.road[e]));
+    }
+    for (const co of c.lz.coasters) {
+      const se = c.lz.stationEntrance(co), st = co.start, [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][st.dir];
+      const mx = Math.floor((st.x + fx * CELL / 2) / CELL) + fx, mz = Math.floor((st.z + fz * CELL / 2) / CELL) + fz;
+      gate(se.cell, mx, mz, isPath(c.road[se.cell]));
+    }
+    const m = new THREE.Mesh(g.build(false), this.mat); m.castShadow = true; m.receiveShadow = true;
+    this.entGroup.add(m);
   }
 
   private trackGeometry(co: Coaster): THREE.BufferGeometry {
@@ -177,7 +217,7 @@ export class ParkView {
     if (!p) {
       const T = COASTER[type], g = new Geo();
       g.box(0, 0.05, 0, 1.6, 0.6, 2.2, 0xffffff); g.box(0, 0.65, -0.95, 1.6, 0.6, 0.3, 0xffffff);
-      for (const z of [-0.4, 0.5]) { g.box(0, 0.65, z, 1.4, 0.45, 0.12, 0x111827); for (const x of [-0.35, 0.35]) { g.box(x, 0.95, z - 0.2, 0.3, 0.32, 0.3, 0xf1c27d); g.box(x, 0.65, z - 0.2, 0.42, 0.3, 0.35, [0xef4444, 0x3b82f6, 0x22c55e, 0xfacc15][(z > 0 ? 1 : 0) + (x > 0 ? 2 : 0)]); } }
+      for (const z of [-0.4, 0.5]) { g.box(0, 0.65, z, 1.4, 0.45, 0.12, 0x111827); for (const x of [-0.35, 0.35]) g.box(x, 0.62, z - 0.25, 0.46, 0.06, 0.4, 0x1f2937); }
       g.box(0, -0.3, 0, 1.1, 0.35, 1.6, 0x4b5563);
       if (T.wood) g.box(0, 0.65, 1.0, 1.6, 0.4, 0.15, 0xfacc15);
       p = new IPool(g.build(false), this.mat, 64, this.group); this.cars.set(type, p);
@@ -186,10 +226,13 @@ export class ParkView {
   }
   private drawTrains() {
     for (const p of this.cars.values()) p.begin();
+    this.rBody.begin(); this.rHead.begin();
     const m = new THREE.Matrix4(), col = new THREE.Color(), xa = new THREE.Vector3(), ya = new THREE.Vector3(), za = new THREE.Vector3();
+    const sm = new THREE.Matrix4(), off = new THREE.Matrix4(), white = new THREE.Color(1, 1, 1), sc = new THREE.Color();
     for (const tr of this.live.trains.values()) {
       const co = tr.co, L = tr.lane, n = L.p.length, T = COASTER[co.type], pool = this.carPool(co.type);
       col.set(co.theme ? THEMES[co.theme].accent : T.carCol);
+      const seated = this.live.seated(tr);
       for (let k = 0; k < T.cars; k++) {
         let s = (tr.phase === 'load' ? (T.cars - 1) * this.carLen + 1.5 : tr.s) - k * this.carLen;
         s = ((s % L.total) + L.total) % L.total;
@@ -198,16 +241,23 @@ export class ParkView {
         za.set(t[0], t[1], t[2]); ya.set(up[0], up[1], up[2]); xa.crossVectors(ya, za).normalize(); ya.crossVectors(za, xa).normalize();
         m.makeBasis(xa, ya, za); m.setPosition(p[0] + up[0] * 0.15, p[1] + up[1] * 0.15, p[2] + up[2] * 0.15);
         pool.add(m, col);
+        // passengers on the occupied seats of this car
+        for (let j = 0; j < CAR_SEATS; j++) {
+          const shirt = seated[k * CAR_SEATS + j]; if (shirt === undefined || shirt < 0) continue;
+          off.makeTranslation(j % 2 ? 0.35 : -0.35, 0.66, j < 2 ? -0.62 : 0.28); sm.multiplyMatrices(m, off);
+          this.rBody.add(sm, sc.set(shirt)); this.rHead.add(sm, white);
+        }
       }
     }
     for (const p of this.cars.values()) p.end();
+    this.rBody.end(); this.rHead.end();
   }
   private drawGuests(time: number) {
     for (const p of this.guestPools) p.begin(); this.balloons.begin();
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
     for (const g of this.live.guests) {
       if (g.state === 'ride' || g.state === 'gone') continue;
-      const moving = g.state === 'walk' || g.state === 'leave';
+      const moving = g.state === 'walk' || g.state === 'leave' || (!!g.mv && (g.state === 'queue' || g.state === 'board' || g.state === 'exit'));
       const ph = time * 7 + g.id, sp = moving ? Math.sin(ph) : 0;
       const sc = g.age < 12 ? 0.68 : 1;
       q.setFromAxisAngle(up, g.yaw);

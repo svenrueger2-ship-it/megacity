@@ -289,6 +289,9 @@ export function parkSpinners(id: string): { kind: ParkSpinKind; x: number; y: nu
   }
   return [];
 }
+/** seated ride passenger: body (tinted with the shirt colour) and head – drawn only on occupied seats */
+export function riderBodyGeometry(): THREE.BufferGeometry { const g = new Geo(); g.box(0, 0, 0, 0.44, 0.46, 0.3, 0xffffff); return g.build(false); }
+export function riderHeadGeometry(): THREE.BufferGeometry { const g = new Geo(); g.box(0, 0.46, 0, 0.3, 0.3, 0.28, 0xf1c27d); g.box(0, 0.7, 0.03, 0.31, 0.08, 0.3, 0x4a3426); return g.build(false); }
 export function cupsGeometry(): THREE.BufferGeometry {
   const g = new Geo();
   g.cyl(0, 0, 0, 5.4, 0.15, 0xf8fafc, 24, 0xe2e8f0);
@@ -300,7 +303,6 @@ export function bumperCarGeometry(): THREE.BufferGeometry {
   const g = new Geo();
   g.box(0, 0, 0, 1.5, 0.45, 2.1, 0xffffff); g.box(0, 0, 0, 1.75, 0.25, 2.35, 0x111827); g.box(0, 0.45, -0.3, 0.9, 0.5, 0.6, 0x1f2937);
   g.cyl(0, 0.45, -0.7, 0.04, 2.6, 0x9ca3af, 4); g.box(0, 3.0, -0.7, 0.12, 0.12, 0.12, 0xfff3c4, { glow: 1 });
-  g.box(0, 0.75, -0.55, 0.3, 0.32, 0.25, 0xf1c27d);
   return g.build(false);
 }
 export function chairsGeometry(): THREE.BufferGeometry {
@@ -312,7 +314,6 @@ export function chairsGeometry(): THREE.BufferGeometry {
     const x0 = ca * r0, z0 = sa * r0, x1 = ca * r1, z1 = sa * r1, y1 = -5.2;
     g.quad([x0 - 0.03, -0.6, z0], [x0 + 0.03, -0.6, z0], [x1 + 0.03, y1, z1], [x1 - 0.03, y1, z1], 0x9ca3af);
     g.box(x1, y1 - 0.5, z1, 0.6, 0.5, 0.6, [0xfacc15, 0x3b82f6, 0xef4444, 0x22c55e][k % 4]);
-    g.box(x1, y1 - 0.1, z1, 0.3, 0.4, 0.3, 0xf1c27d);
   }
   return g.build(false);
 }
@@ -328,18 +329,17 @@ export function shipGeometry(): THREE.BufferGeometry {
     g.box((x0 + x1) / 2, (y0 + y1) / 2 - 0.4, 0, 12 / n, 0.15, 3.8, 0xc19a6b);
   }
   g.box(0, -9.6, 0, 0.2, 7, 0.2, 0x6b4426); g.box(0.2, -5.5, 0, 0.05, 3, 3.2, 0xf8fafc); g.box(0, -2.8, 0, 0.05, 0.9, 1.4, 0x111111);
-  for (let k = 0; k < 7; k++) g.box(-4.5 + k * 1.5, -8.9, 0, 0.5, 0.45, 3, 0xf1c27d);
   return g.build(false);
 }
 export function dropRingGeometry(): THREE.BufferGeometry {
   const g = new Geo();
   g.cyl(0, 0, 0, 3.4, 1.4, 0xfacc15, 16, 0x1f2937, 3.4); g.cyl(0, 0.2, 0, 1.6, 1.2, 0x111827, 12);
-  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; g.box(Math.cos(a) * 3.6, -0.6, Math.sin(a) * 3.6, 0.6, 1.0, 0.6, 0x1f2937); g.box(Math.cos(a) * 3.65, -0.2, Math.sin(a) * 3.65, 0.35, 0.4, 0.3, 0xf1c27d); }
+  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; g.box(Math.cos(a) * 3.6, -0.6, Math.sin(a) * 3.6, 0.6, 1.0, 0.6, 0x1f2937); }
   return g.build(false);
 }
 export function kartGeometry(): THREE.BufferGeometry {
   const g = new Geo();
-  g.box(0, 0.1, 0, 1.0, 0.3, 1.8, 0xffffff); g.box(0, 0.4, -0.2, 0.55, 0.5, 0.6, 0x111827); g.box(0, 0.75, -0.25, 0.3, 0.3, 0.3, 0xf1c27d);
+  g.box(0, 0.1, 0, 1.0, 0.3, 1.8, 0xffffff); g.box(0, 0.4, -0.2, 0.55, 0.5, 0.6, 0x111827);
   for (const x of [-0.55, 0.55]) for (const z of [-0.6, 0.6]) g.box(x, 0, z, 0.18, 0.35, 0.35, 0x111111);
   return g.build(false);
 }

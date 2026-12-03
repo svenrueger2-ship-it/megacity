@@ -4,6 +4,19 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.6.3', date: '03.12.2026', title: 'Eingänge & realistisches Einsteigen',
+    items: [
+      'Jedes Fahrgeschäft, jede Show und jedes Tierhaus hat jetzt einen festen Eingang mit Tor – der Parkweg muss genau dort anschließen',
+      'Beim Bauen zeigt ein Ring, wo der Eingang liegt (türkis = Weg ist da, orange = Weg noch bauen); bestehende Wege werden automatisch genutzt',
+      'Nicht angeschlossene Eingänge leuchten rot mit Pfeil; im Info-Fenster kannst du den Eingang versetzen',
+      'Achterbahnen: Stationseingang neben der Station auf der Bahnsteigseite',
+      'Realistisches Anstehen: Besucher stellen sich in einer Schlange über den Weg an und rücken nach',
+      'Einsteigen: Die Gäste gehen durchs Tor zu ihrem Platz, erst wenn alle sitzen, startet die Fahrt – danach steigen sie aus und gehen über den Ausgang neben dem Eingang',
+      'Fahrgäste sind sichtbar: auf Pferden, in Tassen, Kettenkarussell-Sitzen, Piratenschiff, Freifallturm, Riesenrad-Gondeln, Autoscootern, Karts und in den Achterbahnwagen – leere Fahrten bleiben leer',
+      'Das Info-Fenster zeigt, wie viele Gäste anstehen',
+    ],
+  },
+  {
     version: '0.6.2', date: '03.12.2026', title: 'Menü-Fixes für Android',
     items: [
       'Android: Hauptmenü repariert – „Neues Spiel“ rutschte nach einem Tipp seitlich weg (hängender Hover-Effekt)',

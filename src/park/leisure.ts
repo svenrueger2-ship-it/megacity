@@ -87,10 +87,7 @@ export class Leisure {
       if (c.road[z * N + x] || c.bld[z * N + x] >= 0 || this.blocked(x, z)) { res.reason = 'Platz ist belegt'; return res; }
       if (c.t.isWater(x, z) || c.t.slope(x, z) > 5) { res.reason = 'Station braucht ebenen Boden'; return res; }
     }
-    // a park path must touch the station
-    let path = false;
-    for (const [x, z] of cells) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, nz = z + dz; if (c.inside(nx, nz) && isPath(c.road[nz * N + nx])) path = true; }
-    if (!path) { res.reason = 'Die Station muss an einem Parkweg liegen'; return res; }
+    // the path is connected later at the marked station entrance
     if (!c.canAfford(cost)) { res.reason = 'Nicht genug Geld'; return res; }
     res.ok = true; return res;
   }
@@ -104,6 +101,16 @@ export class Leisure {
     this.coasters.push(co); this.indexCoaster(co); this.editing = co.id;
     c.spend(p.cost); this.version++;
     return co;
+  }
+  /** entrance of a coaster station: the cell beside the middle station tile on the platform side
+   *  (the other side if only that one has a path) */
+  stationEntrance(co: Coaster): { cell: number; alt: number } {
+    const st = co.start, [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][st.dir];
+    const cx = Math.floor((st.x + fx * CELL / 2) / CELL) + fx, cz = Math.floor((st.z + fz * CELL / 2) / CELL) + fz;
+    const lx = fz, lz = -fx;
+    const L = (cz + lz) * N + cx + lx, R = (cz - lz) * N + cx - lx;
+    const okL = this.c.inside(cx + lx, cz + lz) && isPath(this.c.road[L]), okR = this.c.inside(cx - lx, cz - lz) && isPath(this.c.road[R]);
+    return !okL && okR ? { cell: R, alt: L } : { cell: L, alt: R };
   }
   /** checks a piece before appending: '' = ok */
   piecePlan(co: Coaster, id: PieceId, chain: boolean): { reason: string; cost: number } {

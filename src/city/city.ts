@@ -5,6 +5,9 @@ import { Terrain } from '../world/terrain';
 import { SVC, ZONE_COST, PROP, UNLOCK_ROAD, UNLOCK_ZONE, MONTHS, seasonOfMonth, LoanDef, plotPrice } from './defs';
 import { Rng } from '../core/rng';
 import { Leisure, isPath } from '../park/leisure';
+
+/** attractions with a queue get one fixed entrance point that the park path must reach */
+export function hasEntrance(svc: string): boolean { const k = SVC[svc]?.pk?.kind; return k === 'ride' || k === 'show' || k === 'zoohouse' || k === 'extra'; }
 import { Weather } from './weather';
 import { Transit } from '../transit/transit';
 
@@ -23,6 +26,8 @@ export interface Building {
   garbage?: number; sewered?: boolean; edu?: number; wealth?: number; needs?: number[]; fill?: number;
   // phase 4/5: attraction settings (price, open/closed, statistics, reliability)
   pk?: { price: number; closed: boolean; riders: number; income: number; rel: number; down: number };
+  /** park attractions: the one cell (outside the footprint) where the path must connect – entrance and exit */
+  ent?: number;
 }
 export interface Prop { id: number; type: string; x: number; z: number; rot: number }
 export interface Loan extends LoanDef { left: number; payment: number }
@@ -318,11 +323,11 @@ export class City {
   }
 
   // ------------------------------------------------------------------ service buildings
-  svcPlan(id: string, x: number, z: number, rot: number): { ok: boolean; reason: string; cost: number; x: number; z: number; w: number; d: number; rot: number } {
+  svcPlan(id: string, x: number, z: number, rot: number): { ok: boolean; reason: string; cost: number; x: number; z: number; w: number; d: number; rot: number; ent: number } {
     const s = SVC[id];
     const w = rot % 2 ? s.d : s.w, d = rot % 2 ? s.w : s.d;
     const bx = x - Math.floor((w - 1) / 2), bz = z - Math.floor((d - 1) / 2);
-    const res = { ok: false, reason: '', cost: this.price(s.cost), x: bx, z: bz, w, d, rot };
+    const res = { ok: false, reason: '', cost: this.price(s.cost), x: bx, z: bz, w, d, rot, ent: hasEntrance(id) ? this.pickEntrance(bx, bz, w, d, rot) : -1 };
     if (!this.svcUnlocked(id)) { res.reason = `Freigeschaltet ab ${s.unlock} Einwohnern`; return res; }
     let minH = 1e9, maxH = -1e9, road = false, water = false, path = false, rail = false;
     for (let zz = bz; zz < bz + d; zz++) for (let xx = bx; xx < bx + w; xx++) {
@@ -347,8 +352,8 @@ export class City {
     }
     if (maxH - minH > 10) { res.reason = 'Gelände zu steil'; return res; }
     if (s.needsRoad && !road) { res.reason = 'Braucht Anschluss an eine Straße'; return res; }
-    if (s.needsPath && !path) { res.reason = 'Braucht Anschluss an einen Parkweg (Fußweg)'; return res; }
-    if (s.pk?.kind === 'extra' && !path && !road) { res.reason = 'Braucht eine Straße oder einen Fußweg'; return res; }
+    if (s.needsPath && !path && !hasEntrance(id)) { res.reason = 'Braucht Anschluss an einen Parkweg (Fußweg)'; return res; }
+    if (s.pk?.kind === 'extra' && !path && !road && !hasEntrance(id)) { res.reason = 'Braucht eine Straße oder einen Fußweg'; return res; }
     if (s.needsWater && !water) { res.reason = 'Muss direkt am Ufer stehen'; return res; }
     if (s.needsRail && !rail) { res.reason = 'Muss direkt an einem Bahngleis liegen'; return res; }
     if (!this.canAfford(res.cost)) { res.reason = 'Nicht genug Geld'; return res; }
@@ -370,9 +375,47 @@ export class City {
     const b = this.addBuilding({ kind: 'svc', type: 0, svc: id, x: p.x, z: p.z, w: p.w, d: p.d, rot: p.rot, level: 1, cap: SVC[id].jobs });
     b.occ = b.cap;
     if (SVC[id].pk) { b.variant = theme; b.pk = { price: SVC[id].pk!.price, closed: false, riders: 0, income: 0, rel: 100, down: 0 }; }
+    if (p.ent >= 0) b.ent = p.ent;
     this.spend(p.cost);
     return b;
   }
+
+  /** all cells around a footprint where an entrance can sit: front side (centre outwards) first, then right, left, back */
+  entranceCells(x: number, z: number, w: number, d: number, rot: number): number[] {
+    const out: number[] = [];
+    const side = (r: number) => {
+      const r4 = ((r % 4) + 4) % 4, cells: [number, number][] = [];
+      if (r4 === 0) for (let i = 0; i < w; i++) cells.push([x + i, z + d]);
+      else if (r4 === 2) for (let i = 0; i < w; i++) cells.push([x + w - 1 - i, z - 1]);
+      else if (r4 === 1) for (let i = 0; i < d; i++) cells.push([x + w, z + d - 1 - i]);
+      else for (let i = 0; i < d; i++) cells.push([x - 1, z + i]);
+      const mid = (cells.length - 1) / 2;
+      const order = cells.map((c, i) => [c, Math.abs(i - mid) + i * 0.001] as const).sort((a, b) => a[1] - b[1]);
+      for (const [[cx, cz]] of order) if (this.inside(cx, cz)) out.push(cz * N + cx);
+    };
+    side(rot); side(rot + 1); side(rot + 3); side(rot + 2);
+    return out;
+  }
+  /** entrance for a new attraction: an existing path cell (front preferred), otherwise the middle of the front side */
+  pickEntrance(x: number, z: number, w: number, d: number, rot: number): number {
+    const cells = this.entranceCells(x, z, w, d, rot);
+    return cells.find((i) => isPath(this.road[i])) ?? cells[0] ?? -1;
+  }
+  /** entrance cell of an attraction (older saves get one assigned once) */
+  entranceOf(b: Building): number {
+    if (!hasEntrance(b.svc)) return -1;
+    if (b.ent === undefined || b.ent < 0) b.ent = this.pickEntrance(b.x, b.z, b.w, b.d, b.rot);
+    return b.ent;
+  }
+  /** move the entrance to the next possible spot (path spots first) */
+  cycleEntrance(b: Building): number {
+    const cells = this.entranceCells(b.x, b.z, b.w, b.d, b.rot);
+    const ordered = [...cells.filter((i) => isPath(this.road[i])), ...cells.filter((i) => !isPath(this.road[i]))];
+    const k = ordered.indexOf(this.entranceOf(b));
+    b.ent = ordered[(k + 1) % ordered.length]; this.buildVersion++;
+    return b.ent;
+  }
+  entranceConnected(b: Building): boolean { const e = this.entranceOf(b); return e >= 0 && isPath(this.road[e]); }
 
   /** roundabout: ring of 8 road cells around a green island */
   roundaboutPlan(cx: number, cz: number, type: number): { cells: [number, number][]; cost: number; reason: string } {

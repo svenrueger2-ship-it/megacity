@@ -5,10 +5,11 @@ import type { Game } from '../game/game';
 import type { Hud } from './hud';
 import { icon } from './icons';
 import { SERVICES, SVC } from '../city/defs';
+import { hasEntrance } from '../city/city';
 import type { Building } from '../city/city';
 import { THEMES, COASTER_TYPES, COASTER, PIECES, PieceId, BIOMES, BIOME, SPECIES, SPEC, ITEMS, ItemId, STAFF, FOOD_NAMES, POND_SPECIES } from '../park/defs';
 import { pieceRule, pieceCost, CoasterStats } from '../park/coaster';
-import { ANIMAL_NEEDS, defaultPk } from '../park/leisure';
+import { ANIMAL_NEEDS, defaultPk, isPath } from '../park/leisure';
 import { venueGraph } from '../park/venues';
 import { audio } from '../audio';
 
@@ -126,6 +127,7 @@ export class ParkUi {
       ${!venue && s.pk!.kind !== 'extra' ? '<div class="alert">Nicht mit einem Park- oder Zoo-Eingang verbunden – Parkweg zum Eingang bauen.</div>' : ''}
       ${!venue && s.pk!.kind === 'extra' ? '<p class="muted small">Steht frei in der Stadt: wirkt als Freizeitangebot für die Anwohner. An einem Parkweg mit Eingang wird es auch von Parkbesuchern genutzt.</p>' : ''}
       ${st.down ? '<div class="alert bad">Panne – Mechaniker reparieren …</div>' : ''}
+      ${hasEntrance(b.svc) ? (c.entranceConnected(b) ? `<div class="kv"><span>Eingang</span><b class="pos">mit Weg verbunden · ${this.g.live.waiting('b' + b.id)} in der Schlange</b></div>` : '<div class="alert bad">Eingang nicht angeschlossen – baue einen Parkweg bis zum roten Eingangstor (oder versetze den Eingang).</div>') + `<button class="btn" id="rentr">${icon('route', 16)} Eingang versetzen</button>` : ''}
       ${isRide && pk.excitement !== undefined ? bar('Spannung', pk.excitement + (b.variant ? 0.5 : 0)) + bar('Intensität', pk.intensity || 0, 10, true) + bar('Übelkeit', pk.nausea || 0, 10, true) : ''}
       ${isRide ? `<div class="kv"><span>Kapazität</span><b>${pk.seats} Gäste je Runde · ${pk.cycle} s</b></div>` : ''}
       ${pk.hunger ? `<div class="kv"><span>Sättigung</span><b>${pk.hunger}</b></div>` : ''}${pk.thirst ? `<div class="kv"><span>Durstlöscher</span><b>${pk.thirst}</b></div>` : ''}
@@ -176,6 +178,7 @@ export class ParkUi {
     return `${head}
       ${st && !st.ok ? `<div class="alert bad">Testfahrt fehlgeschlagen: ${st.fail}. Entferne Teile und baue mit mehr Schwung (Kettenlift, Beschleuniger, niedrigere Hügel).</div>` : ''}
       ${co.down ? '<div class="alert bad">Panne – Mechaniker reparieren …</div>' : ''}
+      ${isPath(c.road[c.lz.stationEntrance(co).cell]) ? `<div class="kv"><span>Stationseingang</span><b class="pos">mit Weg verbunden · ${this.g.live.waiting('c' + co.id)} in der Schlange</b></div>` : '<div class="alert bad">Stationseingang nicht angeschlossen – baue einen Parkweg bis zum roten Tor neben der Station.</div>'}
       ${st ? this.statsHtml(st) : ''}
       ${st && (st.maxG > 5.5 || st.maxLat > 2.4 || st.minG < -1.8) ? '<div class="alert bad">Gefährliche G-Kräfte – Besucher finden die Fahrt unangenehm (weniger Spannung). Steilkurven und flachere Übergänge helfen.</div>' : ''}
       <div class="slider"><span>Preis</span><input type="range" min="0" max="25" step="0.5" value="${co.price}" id="cprice"><b>${co.price.toFixed(2).replace('.', ',')} €</b></div>
@@ -259,6 +262,7 @@ export class ParkUi {
       });
       const rp = $<HTMLInputElement>('#rprice', el);
       if (rp) rp.oninput = () => { const pk = (b.pk ||= defaultPk(b)); pk.price = +rp.value; rp.nextElementSibling!.textContent = pk.price.toFixed(2).replace('.', ',') + ' €'; };
+      const re = $('#rentr', el); if (re) re.onclick = () => { c.cycleEntrance(b); audio.sfx('place'); rerender(); };
       const ro = $('#ropen', el); if (ro) ro.onclick = () => { const pk = (b.pk ||= defaultPk(b)); pk.closed = !pk.closed; audio.sfx('click'); rerender(); };
       el.querySelectorAll<HTMLButtonElement>('[data-rtheme]').forEach((bt) => bt.onclick = () => { b.variant = +bt.dataset.rtheme!; c.buildVersion++; audio.sfx('place'); rerender(); });
     }

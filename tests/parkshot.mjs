@@ -11,9 +11,8 @@ p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
 p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
 await p.goto('http://localhost:8125/');
 await p.waitForTimeout(9000);
-await p.click('#m-new'); await p.waitForTimeout(1500);
-await p.click('[data-mode="sandbox"]'); await p.click('[data-preset="flach"]'); await p.waitForTimeout(1500);
-await p.click('#ng-go'); await p.waitForTimeout(2500);
+const clk = async (sel) => { await p.waitForSelector(sel, { state: 'attached', timeout: 60000 }); await p.evaluate((s) => document.querySelector(s).click(), sel); await p.waitForTimeout(1500); };
+await clk('#m-new'); await clk('[data-mode="sandbox"]'); await clk('[data-preset="flach"]'); await clk('#ng-go'); await p.waitForTimeout(1500);
 const info = await p.evaluate(() => {
   const { game: g } = window.__mc; const c = g.c, t = c.t;
   let ox = Math.floor(g.cam.target.x / 8) - 18, oz = Math.floor(g.cam.target.z / 8) - 9;
@@ -56,6 +55,11 @@ await p.evaluate(({ ox, oz }) => { const g = window.__mc.game; g.cam.jump((ox + 
 await p.waitForTimeout(3500); await p.screenshot({ path: 'shots/p3-zoo.png' });
 await p.evaluate(({ ox, oz }) => { const g = window.__mc.game; g.cam.jump((ox + 10) * 8, (oz + 7) * 8, 85); g.cam.pitch = 0.5; g.cam.yaw = -0.4; }, info);
 await p.waitForTimeout(3500); await p.screenshot({ path: 'shots/p4-rides.png' });
+// close-ups: queue + boarding at flat rides and the coaster station
+for (const [n, dx, dz, d, yaw] of [['p4b-cups', 8, 8, 42, -0.5], ['p4c-station', 9.5, 11.5, 40, 0.6], ['p4d-chairs', 17.5, 10, 55, 0.2]]) {
+  await p.evaluate(({ ox, oz, dx, dz, d, yaw }) => { const g = window.__mc.game; g.cam.jump((ox + dx) * 8, (oz + dz) * 8, d); g.cam.pitch = 0.55; g.cam.yaw = yaw; }, { ...info, dx, dz, d, yaw });
+  await p.waitForTimeout(5000); await p.screenshot({ path: `shots/${n}.png` });
+}
 // panels
 await p.evaluate(() => { const g = window.__mc.game; const gate = g.c.buildings.find((b) => b && b.svc === 'parkgate'); g.select({ kind: 'building', b: gate }); });
 await p.waitForTimeout(800); await p.screenshot({ path: 'shots/p5-venue.png' });

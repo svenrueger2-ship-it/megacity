@@ -2,6 +2,7 @@
 // coasters and enclosures can be reached from them. Cached per city state.
 
 import { N, CELL } from '../config';
+import { hasEntrance } from '../city/city';
 import type { City, Building } from '../city/city';
 import { SVC } from '../city/defs';
 import type { Coaster } from './coaster';
@@ -14,6 +15,9 @@ export interface Target {
   /** path cells next to it (indices) */
   access: number[];
   x: number; z: number;
+  /** attractions with a fixed entrance: door point on the edge between entrance cell and attraction,
+   *  and the unit direction from the door into the attraction */
+  door?: [number, number]; into?: [number, number];
 }
 export interface VenueGraph {
   gate: Building; idx: number; cells: number[]; cellSet: Set<number>;
@@ -24,6 +28,11 @@ export interface VenueGraph {
 
 const cache = new WeakMap<City, { key: string; list: VenueGraph[]; cellVenue: Int16Array }>();
 const NB = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** door on the edge between path cell i and its neighbour in direction (dx, dz) */
+function doorOf(i: number, dx: number, dz: number): { door: [number, number]; into: [number, number] } {
+  const x = i % N, z = (i / N) | 0;
+  return { door: [(x + 0.5 + dx * 0.5) * CELL, (z + 0.5 + dz * 0.5) * CELL], into: [dx, dz] };
+}
 
 export function venueGraph(c: City): { list: VenueGraph[]; cellVenue: Int16Array } {
   const key = `${c.roadsVersion}/${c.buildVersion}/${c.lz.version}`;
@@ -67,14 +76,14 @@ export function venueGraph(c: City): { list: VenueGraph[]; cellVenue: Int16Array
         const nx = x + dx, nz = z + dz; if (!c.inside(nx, nz)) continue;
         const j = nz * N + nx;
         const b = c.bld[j] >= 0 ? c.buildings[c.bld[j]] : null;
-        if (b && b.kind === 'svc' && SVC[b.svc].pk && SVC[b.svc].pk!.kind !== 'gate' && !claimed.has(b.id)) {
-          const pk = SVC[b.svc].pk!;
-          addT('b' + b.id, () => ({ key: 'b' + b.id, kind: pk.kind as TargetKind, name: SVC[b.svc].name, b, x: (b.x + b.w / 2) * CELL, z: (b.z + b.d / 2) * CELL }), i);
+        if (b && b.kind === 'svc' && SVC[b.svc].pk && SVC[b.svc].pk!.kind !== 'gate' && !claimed.has(b.id) && (!hasEntrance(b.svc) || c.entranceOf(b) === i)) {
+          const pk = SVC[b.svc].pk!, door = hasEntrance(b.svc) ? doorOf(i, dx, dz) : undefined;
+          addT('b' + b.id, () => ({ key: 'b' + b.id, kind: pk.kind as TargetKind, name: SVC[b.svc].name, b, x: (b.x + b.w / 2) * CELL, z: (b.z + b.d / 2) * CELL, ...door }), i);
         }
         const tr = c.lz.track.get(j);
         if (tr) for (const e of tr) if (e.piece === 0) {
           const co = c.lz.coasters.find((k) => k.id === e.id);
-          if (co && co.closed) addT('c' + co.id, () => ({ key: 'c' + co.id, kind: 'coaster', name: co.name, co, x: (nx + 0.5) * CELL, z: (nz + 0.5) * CELL }), i);
+          if (co && co.closed && c.lz.stationEntrance(co).cell === i) addT('c' + co.id, () => ({ key: 'c' + co.id, kind: 'coaster', name: co.name, co, x: (nx + 0.5) * CELL, z: (nz + 0.5) * CELL, ...doorOf(i, dx, dz) }), i);
         }
         const en = c.lz.encl[j];
         if (en >= 0) { const e = c.lz.enclosures.find((k) => k.id === en); if (e) addT('e' + e.id, () => ({ key: 'e' + e.id, kind: 'encl', name: e.name, e, x: (e.x0 + e.x1 + 1) / 2 * CELL, z: (e.z0 + e.z1 + 1) / 2 * CELL }), i); }

@@ -6,7 +6,7 @@ import type { City, Building } from '../city/city';
 import { SVC } from '../city/defs';
 import { venueGraph, flowField, VenueGraph, Target } from './venues';
 import { buildTrack, resample, simulate, Lane, Coaster } from './coaster';
-import { SPEC, GUEST_THOUGHTS, personName } from './defs';
+import { SPEC, GUEST_THOUGHTS, personName, COASTER } from './defs';
 import { Enclosure, VenueCfg } from './leisure';
 import { Rng } from '../core/rng';
 
@@ -16,11 +16,15 @@ export interface Guest {
   hunger: number; thirst: number; tired: number; nausea: number; toilet: number; happy: number;
   fav: string; favScore: number; thoughts: string[]; visited: Record<string, number>;
   x: number; z: number; yaw: number; ox: number; oz: number; cell: number;
-  target: Target | null; state: 'walk' | 'queue' | 'ride' | 'use' | 'watch' | 'leave' | 'gone'; timer: number;
+  target: Target | null; state: 'walk' | 'queue' | 'board' | 'ride' | 'exit' | 'use' | 'watch' | 'leave' | 'gone'; timer: number;
   shirt: number; balloon: number; rides: number; w: number; act: string;
+  /** queue spot / waypoints while boarding or leaving a ride, moving flag for the walk animation */
+  slot?: [number, number]; wp?: [number, number][]; mv?: boolean;
 }
-interface RideState { queue: number[]; riding: number[]; t: number; running: boolean; cycle: number; seats: number }
-export interface Train { co: Coaster; lane: Lane; s: number; phase: 'load' | 'run'; t: number; riders: number[]; test: boolean }
+interface RideState { queue: number[]; boarding: number[]; riding: number[]; t: number; running: boolean; phase: 'idle' | 'board' | 'run'; cycle: number; seats: number }
+export interface Train { co: Coaster; lane: Lane; s: number; phase: 'load' | 'run'; t: number; riders: number[]; boarding: number[]; aboard: number[]; test: boolean }
+/** seats per coaster car (2 rows of 2) and car spacing on the track – shared with the renderer */
+export const CAR_SEATS = 4, CAR_LEN = 2.6;
 export interface AnimalAgent { id: number; x: number; z: number; yaw: number; tx: number; tz: number; state: 'walk' | 'idle' | 'eat' | 'drink' | 'sleep' | 'swim' | 'play'; timer: number; hunger: number; thirst: number; moving: boolean }
 
 const SHIRTS = [0xef4444, 0x3b82f6, 0x22c55e, 0xf59e0b, 0xa855f7, 0xec4899, 0x14b8a6, 0xf97316, 0xffffff, 0x1f2937, 0x84cc16, 0x0ea5e9];
@@ -58,7 +62,7 @@ export class ParkLive {
     const vg = venueGraph(this.c);
     const key = `${this.c.roadsVersion}/${this.c.buildVersion}/${this.c.lz.version}`;
     if (key === this.gkey) return;
-    this.gkey = key; this.graph = vg.list; this.fields.clear();
+    this.gkey = key; this.graph = vg.list; this.fields.clear(); this.lines.clear();
     // guests whose venue or target vanished: re-plan
     for (const g of this.guests) {
       const v = this.graph[g.venue];
@@ -72,7 +76,8 @@ export class ParkLive {
       if (!co.closed) { this.trains.delete(co.id); continue; }
       if (!tr || tr.co !== co || this.lzVer !== this.c.lz.version) {
         const lane = resample(buildTrack(co)); simulate(co, lane, true);
-        this.trains.set(co.id, { co, lane, s: 0, phase: 'load', t: 0, riders: tr?.riders || [], test: tr?.test || false });
+        this.trains.set(co.id, { co, lane, s: 0, phase: 'load', t: 0, riders: tr?.riders || [], boarding: [], aboard: [], test: tr?.test || false });
+        for (const id of [...(tr?.boarding || []), ...(tr?.aboard || [])]) { const g = this.byId(id); if (g) { g.state = 'walk'; g.target = null; g.wp = undefined; } }
       }
     }
     for (const id of [...this.trains.keys()]) if (!this.c.lz.coasters.some((k) => k.id === id)) this.trains.delete(id);
@@ -88,6 +93,7 @@ export class ParkLive {
   // ------------------------------------------------------------------ main update (game seconds)
   update(gdt: number, tod: number) {
     if (gdt <= 0) return;
+    this.idx.clear(); for (const g of this.guests) this.idx.set(g.id, g);
     this.refreshGraph();
     const open = tod > 8 && tod < 22.5;
     // spawn guests
@@ -207,7 +213,17 @@ export class ParkLive {
     if (g.hunger > 85 || g.thirst > 85 || g.toilet > 90) g.happy -= dt * 0.25;
     if (cfg.clean < 40) { g.happy -= dt * 0.05; if (this.rng.chance(dt * 0.002)) this.think(g, 'dirty'); }
     g.happy = Math.max(0, Math.min(100, g.happy));
-    if (g.state === 'ride' || g.state === 'queue') return;
+    if (g.state === 'ride') return;
+    if (g.state === 'queue') { if (g.slot) this.move(g, g.slot[0], g.slot[1], dt * 1.7); else g.mv = false; return; }
+    if (g.state === 'board' || g.state === 'exit') {
+      const p = g.wp?.[0];
+      if (p && !this.move(g, p[0], p[1], dt * 2.1)) return;
+      g.wp?.shift();
+      if (g.wp?.length) return;
+      if (g.state === 'board') { g.state = 'ride'; g.mv = false; }
+      else { g.state = 'walk'; g.target = null; g.wp = undefined; g.act = 'Spaziert durch den Park'; }
+      return;
+    }
     if (g.state === 'use' || g.state === 'watch') { g.timer -= dt; if (g.timer <= 0) { g.state = 'walk'; g.target = null; } return; }
     if (!g.target) { this.choose(g, v, tod); if (!g.target) return; }
     // walk along the flow field
@@ -234,6 +250,15 @@ export class ParkLive {
     let f = this.gateFields.get(k);
     if (!f) { f = flowField(v, { key: 'gate', kind: 'food', name: '', access: [v.entry], x: 0, z: 0 }); this.gateFields.set(k, f); }
     return f;
+  }
+  /** walk towards a point; true when there */
+  private move(g: Guest, x: number, z: number, step: number): boolean {
+    const dx = x - g.x, dz = z - g.z, l = Math.hypot(dx, dz);
+    if (l < 0.15) { g.mv = false; return true; }
+    g.mv = true; g.yaw = Math.atan2(dx, dz);
+    const k = Math.min(1, step / l); g.x += dx * k; g.z += dz * k;
+    if (l <= step) { g.mv = false; return true; }
+    return false;
   }
   private stepTo(g: Guest, x: number, z: number, step: number): boolean {
     const dx = x - g.x, dz = z - g.z, l = Math.hypot(dx, dz);
@@ -279,14 +304,15 @@ export class ParkLive {
     if (!r.ok || g.money < r.price) { g.target = null; return; }
     if (t.co) { const tr = this.trains.get(t.co.id); if (!tr) { g.target = null; return; } tr.riders.push(g.id); }
     else { const rs = this.rideState(t); rs.queue.push(g.id); }
-    g.state = 'queue'; g.act = `Wartet: ${t.name}`;
+    g.state = 'queue'; g.act = `Steht an: ${t.name}`; g.slot = undefined;
   }
   private rideState(t: Target): RideState {
     let rs = this.rides.get(t.key);
-    if (!rs) { const pk = SVC[t.b!.svc].pk!; rs = { queue: [], riding: [], t: 0, running: false, cycle: pk.cycle || 8, seats: pk.seats || 10 }; this.rides.set(t.key, rs); }
+    if (!rs) { const pk = SVC[t.b!.svc].pk!; rs = { queue: [], boarding: [], riding: [], t: 0, running: false, phase: 'idle', cycle: pk.cycle || 8, seats: pk.seats || 10 }; this.rides.set(t.key, rs); }
     return rs;
   }
-  private byId = (id: number) => this.guests.find((g) => g.id === id);
+  private idx = new Map<number, Guest>();
+  private byId = (id: number) => this.idx.get(id) ?? this.guests.find((g) => g.id === id);
   /** guest finished an attraction */
   private finish(g: Guest, t: Target, r: { e: number; i: number; n: number }) {
     g.state = 'walk'; g.target = null; g.rides++;
@@ -299,54 +325,177 @@ export class ParkLive {
     if (fun > g.favScore) { g.favScore = fun; g.fav = t.name; }
     if ((t.b?.variant || t.co?.theme) && this.rng.chance(0.15)) this.think(g, 'theme');
   }
+  // ------------------------------------------------------------------ queues, boarding, unloading
+  private lines = new Map<string, [number, number][]>();
+  /** the queue line: from the door back along the path (cell centres in order of distance) */
+  private queueLine(v: VenueGraph, t: Target): [number, number][] {
+    const k = v.idx + ':' + t.key;
+    let L = this.lines.get(k);
+    if (L) return L;
+    const f = this.field(v, t), C = (i: number): [number, number] => [((i % N) + 0.5) * CELL, (((i / N) | 0) + 0.5) * CELL];
+    L = t.door ? [t.door] : [[t.x, t.z]];
+    let cur = t.access[0];
+    for (let n = 0; n < 14 && cur !== undefined; n++) {
+      L.push(C(cur));
+      const d = f.get(cur)!, x = cur % N, z = (cur / N) | 0;
+      let nxt: number | undefined;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const j = (z + dz) * N + x + dx; if (f.get(j) === d + 1) { nxt = j; break; } }
+      cur = nxt as number;
+    }
+    this.lines.set(k, L);
+    return L;
+  }
+  /** position number k in the queue (0 = first, right at the door) */
+  private slotAt(L: [number, number][], k: number): [number, number] {
+    let s = 1.1 + k * 0.95;
+    for (let i = 1; i < L.length; i++) {
+      const [ax, az] = L[i - 1], [bx, bz] = L[i], l = Math.hypot(bx - ax, bz - az);
+      if (s <= l || i === L.length - 1) { const u = Math.min(1, s / Math.max(0.01, l)); const side = i === L.length - 1 && s > l ? ((k % 2) - 0.5) * 1.2 : 0; return [ax + (bx - ax) * u - (bz - az) / Math.max(0.01, l) * side, az + (bz - az) * u + (bx - ax) / Math.max(0.01, l) * side]; }
+      s -= l;
+    }
+    return L[L.length - 1];
+  }
+  private layQueue(v: VenueGraph, t: Target, q: number[]) {
+    const L = this.queueLine(v, t);
+    q.forEach((id, k) => { const g = this.byId(id); if (g) g.slot = this.slotAt(L, k); });
+  }
+  /** a spot inside a flat ride where a guest sits */
+  private seatIn(t: Target): [number, number] {
+    if (!t.door || !t.into || !t.b) return [t.x + (this.rng.next() - 0.5) * 3, t.z + (this.rng.next() - 0.5) * 3];
+    const [ix, iz] = t.into, deep = (ix ? t.b.w : t.b.d) * CELL, wide = (ix ? t.b.d : t.b.w) * CELL;
+    const a = 1.5 + this.rng.next() * deep * 0.55, b = (this.rng.next() - 0.5) * wide * 0.55;
+    return [t.door[0] + ix * a - iz * b, t.door[1] + iz * a + ix * b];
+  }
+  /** riders leave through the exit next to the entrance and step back onto the path */
+  private unload(g: Guest, t: Target, from: [number, number]) {
+    g.state = 'exit'; g.target = null; g.x = from[0]; g.z = from[1]; g.cell = t.access[0] ?? g.cell; g.act = `Verlässt ${t.name}`;
+    if (t.door && t.into) {
+      const [dx, dz] = t.door, [ix, iz] = t.into, sx = -iz * 1.6, sz = ix * 1.6;
+      g.wp = [[dx + sx + ix * 0.6, dz + sz + iz * 0.6], [dx + sx - ix * CELL * 0.45, dz + sz - iz * CELL * 0.45]];
+    } else g.wp = [];
+  }
   private rideTick(v: VenueGraph, t: Target, dt: number) {
     const rs = this.rideState(t);
     const r = this.ratingOf(t);
     rs.t += dt;
-    if (rs.running) {
-      if (rs.t >= rs.cycle) { rs.running = false; rs.t = 0; for (const id of rs.riding) { const g = this.byId(id); if (g) this.finish(g, t, r); } rs.riding = []; }
+    this.layQueue(v, t, rs.queue);
+    if (rs.phase === 'run') {
+      if (rs.t >= rs.cycle) {
+        rs.phase = 'idle'; rs.running = false; rs.t = 0;
+        for (const id of rs.riding) { const g = this.byId(id); if (g) { this.finish(g, t, r); this.unload(g, t, this.seatIn(t)); } }
+        rs.riding = [];
+      }
       return;
     }
-    if (!r.ok) { for (const id of rs.queue) { const g = this.byId(id); if (g) { g.state = 'walk'; g.target = null; } } rs.queue = []; return; }
-    if (rs.queue.length && rs.t > 2.5) {
+    if (rs.phase === 'board') {
+      // ride starts once everybody sits (or the operator stops waiting)
+      if (rs.boarding.every((id) => this.byId(id)?.state !== 'board') || rs.t > 10) {
+        for (const id of rs.boarding) { const g = this.byId(id); if (g) { g.state = 'ride'; g.wp = undefined; g.act = `Fährt: ${t.name}`; rs.riding.push(id); } }
+        rs.boarding = []; rs.phase = rs.riding.length ? 'run' : 'idle'; rs.running = rs.phase === 'run'; rs.t = 0;
+      }
+      return;
+    }
+    if (!r.ok) { for (const id of rs.queue) { const g = this.byId(id); if (g) { g.state = 'walk'; g.target = null; g.slot = undefined; } } rs.queue = []; return; }
+    // the first in line must be at the door before boarding starts
+    const first = rs.queue.length ? this.byId(rs.queue[0]) : undefined;
+    if (first && rs.t > 2.5 && !first.mv) {
       const cfg = this.cfg(v);
       const board = rs.queue.splice(0, rs.seats);
-      for (const id of board) { const g = this.byId(id); if (!g) continue; if (g.money < r.price) { g.state = 'walk'; g.target = null; continue; } g.money -= r.price; g.spent += r.price; this.c.lz.earn(cfg, r.price * g.w); const pk = (t.b!.pk ||= { price: r.price, closed: false, riders: 0, income: 0, rel: 100, down: 0 }); pk.income += r.price * g.w; pk.riders += g.w; g.state = 'ride'; g.act = `Fährt: ${t.name}`; rs.riding.push(id); }
-      rs.running = rs.riding.length > 0; rs.t = 0;
+      for (const id of board) {
+        const g = this.byId(id); if (!g) continue;
+        if (g.money < r.price) { g.state = 'walk'; g.target = null; g.slot = undefined; this.think(g, 'expensive', t.name); continue; }
+        g.money -= r.price; g.spent += r.price; this.c.lz.earn(cfg, r.price * g.w);
+        const pk = (t.b!.pk ||= { price: r.price, closed: false, riders: 0, income: 0, rel: 100, down: 0 }); pk.income += r.price * g.w; pk.riders += g.w;
+        g.state = 'board'; g.slot = undefined; g.act = `Steigt ein: ${t.name}`;
+        g.wp = t.door ? [[t.door[0], t.door[1]], this.seatIn(t)] : [this.seatIn(t)];
+        rs.boarding.push(id);
+      }
+      rs.phase = rs.boarding.length ? 'board' : 'idle'; rs.t = 0;
     }
+  }
+  /** guests waiting in line (inspector) */
+  waiting(key: string): number { if (key[0] === 'c') return this.trains.get(+key.slice(1))?.riders.length || 0; return this.rides.get(key)?.queue.length || 0; }
+  /** colours of the guests sitting on a flat ride right now (renderer) */
+  ridersOf(b: Building): number[] {
+    const rs = this.rides.get('b' + b.id); if (!rs) return [];
+    const out: number[] = [];
+    for (const id of rs.riding) { const g = this.byId(id); if (g) out.push(g.shirt); }
+    for (const id of rs.boarding) { const g = this.byId(id); if (g && g.state === 'ride') out.push(g.shirt); }
+    return out;
   }
   /** is a flat ride currently running (renderer) */
   running(b: Building) { for (const [k, rs] of this.rides) if (k === 'b' + b.id) return rs.running; return false; }
 
   // ------------------------------------------------------------------ coaster trains
+  private coTarget(co: Coaster): { v: VenueGraph; t: Target } | null {
+    for (const v of this.graph) for (const t of v.targets) if (t.co === co) return { v, t };
+    return null;
+  }
+  /** world position of seat k while the train stands in the station */
+  seatPos(tr: Train, k: number): [number, number] {
+    const T = COASTER[tr.co.type], L = tr.lane, n = L.p.length, car = Math.min(T.cars - 1, Math.floor(k / CAR_SEATS));
+    let s = (T.cars - 1) * CAR_LEN + 1.5 - car * CAR_LEN; s = ((s % L.total) + L.total) % L.total;
+    const i = Math.min(n - 1, Math.floor(s / L.total * n)), p = L.p[i], tg = L.t[i];
+    const side = (k % 2 ? 0.35 : -0.35), row = ((k % CAR_SEATS) < 2 ? -0.4 : 0.5);
+    return [p[0] + tg[0] * row + tg[2] * side, p[2] + tg[2] * row - tg[0] * side];
+  }
+  /** guests sitting in the train (index = seat), for the renderer */
+  seated(tr: Train): number[] {
+    const out: number[] = [];
+    const list = tr.phase === 'run' ? tr.aboard : tr.boarding;
+    for (const id of list) { const g = this.byId(id); out.push(g && g.state === 'ride' ? g.shirt : -1); }
+    return out;
+  }
   private trainTick(tr: Train, dt: number) {
-    const co = tr.co, L = tr.lane, n = L.p.length;
+    const co = tr.co, L = tr.lane, n = L.p.length, T = COASTER[co.type], cap = T.cars * CAR_SEATS;
+    const vt = this.coTarget(co);
+    if (vt) this.layQueue(vt.v, vt.t, tr.riders);
     if (tr.phase === 'load') {
       tr.t += dt;
       const ok = (co.open && co.stats?.ok && !co.down) || tr.test;
-      if (!ok) { for (const id of tr.riders) { const g = this.byId(id); if (g) { g.state = 'walk'; g.target = null; } } tr.riders = []; return; }
-      if (tr.t > 8 && (tr.riders.length || tr.test || tr.t > 30)) {
-        tr.phase = 'run'; tr.s = 0;
-        const cap = 24, aboard = tr.riders.splice(0, cap);
-        const v = this.graph.find((g) => g.contents.coasters.includes(co));
-        for (const id of aboard) {
-          const g = this.byId(id); if (!g) continue;
-          if (g.money < co.price) { g.state = 'walk'; g.target = null; continue; }
-          g.money -= co.price; g.spent += co.price; if (v) this.c.lz.earn(this.cfg(v), co.price * g.w); co.income += co.price * g.w; co.riders += g.w;
-          g.state = 'ride'; g.act = `Fährt: ${co.name}`;
-        }
-        (tr as Train & { aboard?: number[] }).aboard = aboard;
+      if (!ok) {
+        for (const id of [...tr.riders, ...tr.boarding]) { const g = this.byId(id); if (g) { g.state = 'walk'; g.target = null; g.slot = undefined; g.wp = undefined; } }
+        tr.riders = []; tr.boarding = []; return;
       }
+      if (tr.boarding.length) {
+        // dispatch when everybody is seated (or after a while)
+        if (tr.boarding.every((id) => this.byId(id)?.state !== 'board') || tr.t > 14) {
+          tr.aboard = tr.boarding.filter((id) => this.byId(id)); tr.boarding = [];
+          for (const id of tr.aboard) { const g = this.byId(id)!; g.state = 'ride'; g.wp = undefined; g.act = `Fährt: ${co.name}`; }
+          tr.phase = 'run'; tr.s = 0;
+        }
+        return;
+      }
+      const first = tr.riders.length ? this.byId(tr.riders[0]) : undefined;
+      if (first && tr.t > 3 && !first.mv && vt) {
+        const board = tr.riders.splice(0, cap);
+        let k = 0;
+        for (const id of board) {
+          const g = this.byId(id); if (!g) continue;
+          if (g.money < co.price) { g.state = 'walk'; g.target = null; g.slot = undefined; continue; }
+          g.money -= co.price; g.spent += co.price; this.c.lz.earn(this.cfg(vt.v), co.price * g.w); co.income += co.price * g.w; co.riders += g.w;
+          g.state = 'board'; g.slot = undefined; g.act = `Steigt ein: ${co.name}`;
+          const d = vt.t.door!, seat = this.seatPos(tr, k++);
+          g.wp = [[d[0], d[1]], seat];
+          tr.boarding.push(id);
+        }
+        tr.t = 0;
+        return;
+      }
+      if (tr.test || tr.t > 30) { tr.phase = 'run'; tr.s = 0; tr.aboard = []; }
       return;
     }
     const i = Math.min(n - 1, Math.floor(tr.s / L.total * n));
     tr.s += Math.max(1.2, L.v[i] || 1.2) * dt;
     if (tr.s >= L.total) {
       tr.phase = 'load'; tr.t = 0; tr.s = 0; tr.test = false;
-      const aboard = (tr as Train & { aboard?: number[] }).aboard || [];
-      const st = co.stats;
-      for (const id of aboard) { const g = this.byId(id); if (g && st) this.finish(g, { key: 'c' + co.id, kind: 'coaster', name: co.name, co, access: [], x: 0, z: 0 }, { e: st.excitement, i: st.intensity, n: st.nausea }); }
-      (tr as Train & { aboard?: number[] }).aboard = [];
+      const st = co.stats, t = vt?.t ?? { key: 'c' + co.id, kind: 'coaster' as const, name: co.name, co, access: [], x: 0, z: 0 };
+      tr.aboard.forEach((id, k) => {
+        const g = this.byId(id); if (!g) return;
+        if (st) this.finish(g, t, { e: st.excitement, i: st.intensity, n: st.nausea });
+        if (vt) this.unload(g, t, this.seatPos(tr, k)); else { g.state = 'walk'; g.target = null; }
+      });
+      tr.aboard = [];
     }
   }
   testRun(co: Coaster) { this.refreshGraph(); const tr = this.trains.get(co.id); if (tr) tr.test = true; }
