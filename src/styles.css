@@ -428,3 +428,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ac); outlin
 @media (max-width: 640px) { .supply { display: none; } }
 .date small { white-space: nowrap; }
 @media (max-height: 560px), (max-width: 900px) { .demand { display: none; } .date { padding: 0 6px; } }
+
+/* ---------------------------------------------------------------- 0.6.7 KI-Baumeister */
+.aib .aidot { position: absolute; right: 6px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 rgba(52,211,153,.7); display: none; }
+.aib.on { color: var(--ok); background: rgba(52,211,153,.12); }
+.aib.on .aidot { display: block; animation: aipulse 1.6s infinite; }
+@keyframes aipulse { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,.7); } 70% { box-shadow: 0 0 0 7px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
+.btn.aitog { background: var(--ac); color: #06202a; }
+.btn.aitog.on { background: rgba(255,255,255,.1); color: var(--tx); }
+.ailog { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ailog li { font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.04); display: grid; gap: 1px; }
+.ailog li small { color: var(--mu); font-size: 10.5px; }

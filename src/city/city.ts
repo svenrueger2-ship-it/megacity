@@ -35,6 +35,10 @@ export interface Notice { id: number; day: number; text: string; kind: 'info' | 
 
 export type Mode = 'sandbox' | 'karriere';
 
+/** autopilot state: on/off, speed (0 slow, 1 normal, 2 fast), may buy land, grid anchor, centre, industry direction, log */
+export interface AiState { on: boolean; speed: number; buy: boolean; ox: number; oz: number; cx: number; cz: number; ang: number; acts: number; log: { day: number; text: string }[]; bad: number[] }
+export function newAi(): AiState { return { on: false, speed: 1, buy: true, ox: -1, oz: -1, cx: -1, cz: -1, ang: 0, acts: 0, log: [], bad: [] }; }
+
 export const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const; // rot 0..3: building faces +z, +x, -z, -x
 
 export class City {
@@ -70,6 +74,8 @@ export class City {
   priceIndex = 1; wageIndex = 1; inflation = 0.02; phase: 'normal' | 'boom' | 'crisis' = 'normal'; phaseMonths = 0;
   /** simulation panel: fixed season (-1 = follows the calendar) and stopped clock */
   seasonLock = -1; todLock = false;
+  /** KI-Baumeister (autopilot) settings and memory */
+  ai: AiState = newAi();
   plotsVersion = 1;
   roadsVersion = 1;   // bumps when the road network changes (traffic re-routes)
   zonesVersion = 1;

@@ -18,6 +18,7 @@ const _v2 = new THREE.Vector2();
 import { Overlay, InfoView } from '../render/overlay';
 import { buildArchetype } from '../render/archetypes';
 import { CameraCtl } from './camera';
+import { AiBuilder } from './ai';
 import { audio } from '../audio';
 import { clamp } from '../core/rng';
 import { ParkLive } from '../park/live';
@@ -59,6 +60,8 @@ export class Game {
   sc: SceneCtx; t = new Terrain(); c: City; sim: Sim; traffic: Traffic; citizens!: Citizens;
   /** camera follows this citizen */
   follow = -1;
+  /** KI-Baumeister (autopilot) */
+  ai = new AiBuilder(this);
   tv!: TerrainView; rv!: RoadView; ov!: ObjectsView; overlay!: Overlay; cam: CameraCtl;
   live!: ParkLive; pv!: ParkView; tv2!: TransitView;
   /** follow a park guest */
@@ -137,6 +140,9 @@ export class Game {
     this.cam.t = this.t;
   }
 
+  /** one simulated day (+ autopilot) */
+  simDay() { this.sim.day(); this.ai.day(); this.ev.tick(); }
+
   // ------------------------------------------------------------------ loop
   frame(dtReal: number) {
     if (!this.tv) return;
@@ -148,7 +154,7 @@ export class Game {
     if (!this.menuMode && gdt > 0) {
       this.dayAcc += gdt;
       let n = 0;
-      while (this.dayAcc >= DAY_SECONDS && n++ < 4) { this.dayAcc -= DAY_SECONDS; this.sim.day(); this.ev.tick(); }
+      while (this.dayAcc >= DAY_SECONDS && n++ < 4) { this.dayAcc -= DAY_SECONDS; this.simDay(); }
       if (!c.todLock) c.tod = (c.tod + gdt * 24 / CYCLE_SECONDS) % 24;
       for (let k = 0, steps = Math.ceil(gdt / 0.1); k < steps; k++) this.traffic.update(gdt / steps);
       this.citizens.update(gdt, c.tod);

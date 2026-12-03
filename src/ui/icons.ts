@@ -112,6 +112,7 @@ const P: Record<string, string> = {
   lamp: '<path d="M12 21V7M9 21h6M8 7h8l-2-4h-4z"/>',
   hedge: '<path d="M3 18h18v-6a3 3 0 0 0-3-3 3 3 0 0 0-6-1 3 3 0 0 0-6 1 3 3 0 0 0-3 3z"/>',
   update: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 4h6M9 13v1M15 13v1M9 17h6M2 13v3M22 13v3"/>',
   heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
 };
 

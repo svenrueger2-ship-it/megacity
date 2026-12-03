@@ -67,6 +67,7 @@ export class Hud {
         </div>
         <div class="tright">
           <button class="ib" id="undo" title="Rückgängig (Strg+Z)">${icon('undo')}</button>
+          <button class="ib aib" id="aibtn" data-p="ai" title="KI-Baumeister: baut die Stadt selbstständig weiter">${icon('bot')}<i class="aidot"></i></button>
           <button class="ib" data-p="simulate" title="Simulation: Jahreszeit, Wetter, Uhrzeit, Vorspulen">${icon('cloudsun')}</button>
           <button class="ib" data-p="policies" title="Verordnungen">${icon('policy')}</button>
           <button class="ib" data-p="notices" title="Meldungen">${icon('bell')}<i class="badge" id="nbadge"></i></button>
@@ -219,6 +220,8 @@ export class Hud {
     const g = this.g, c = g.c, st = c.st;
     if (c.sandbox) $('#s-money', this.root).textContent = '∞ Sandbox'; else tween($('#s-money', this.root), c.money, eur);
     $('#s-money', this.root).classList.toggle('neg', !c.sandbox && c.money < 0);
+    $('#aibtn', this.root).classList.toggle('on', c.ai.on);
+    if (this.panel === 'ai' && c.ai.log.length && c.ai.log[0].day !== this.aiSeen) { this.aiSeen = c.ai.log[0].day; const l = $('#ai-log', this.root); if (l) l.innerHTML = this.aiLog(); }
     const flow = st.incomeM - st.expenseM;
     $('#s-flow', this.root).textContent = `${flow >= 0 ? '+' : ''}${eur(flow)}/Monat`;
     $('#s-flow', this.root).className = flow >= 0 ? 'pos' : 'neg';
@@ -290,6 +293,7 @@ export class Hud {
     else if (p === 'milestones') body = head('Meilensteine', 'trophy') + this.milestonesHtml();
     else if (p === 'notices') body = head('Meldungen', 'bell') + this.noticesHtml();
     else if (p === 'menu') body = head('Menü', 'menu') + this.menuHtml();
+    else if (p === 'ai') body = head('KI-Baumeister', 'bot') + this.aiHtml();
     else if (p === 'policies') body = head('Verordnungen', 'policy') + this.policiesHtml();
     else if (p === 'saves') body = head('Speichern', 'save') + `<div id="slots">Lade …</div>`;
     else if (p === 'wishes') body = head('Fan-Wünsche & Roadmap', 'heart') + wishesHtml();
@@ -430,6 +434,21 @@ export class Hud {
       ${c.seasonLock < 0 ? `<div class="trow wrap" style="margin-top:6px">${seasons.map((n, k) => k === c.season ? '' : chip('data-ffs', k, 'Bis ' + n, false)).join('')}</div>` : '<p class="muted small">„Bis Jahreszeit“ geht nur mit automatischer Jahreszeit.</p>'}
       <div id="sim-ff" class="${busy ? '' : 'muted'} small" style="margin-top:8px">${busy ? `Simuliere … noch ${this.ffLeft} Tage <button class="chip" data-ffstop="1">Stopp</button>` : ''}</div>`;
   }
+  private aiSeen = -1;
+  private aiHtml(): string {
+    const c = this.g.c, a = c.ai;
+    const chip = (attr: string, v: string | number, label: string, on: boolean) => `<button class="chip ${on ? 'on' : ''}" ${attr}="${v}">${label}</button>`;
+    return `<p class="muted small">Die KI baut deine Stadt selbstständig weiter – mit denselben Regeln und Kosten wie du: Straßenblöcke, Zonen nach Nachfrage, Strom, Wasser, Müll, Schulen, Kliniken, Polizei, Feuerwehr und Parks.${c.sandbox ? '' : ' Sie hält eine Geldreserve und passt bei Geldnot die Steuern an.'} Deine eigenen Gebäude und Zonen rührt sie nicht an.</p>
+      <button class="btn aitog ${a.on ? 'on' : ''}" data-ai="toggle">${icon(a.on ? 'pause' : 'play', 16)} ${a.on ? 'KI-Baumeister anhalten' : 'KI-Baumeister starten'}</button>
+      <h3>Tempo</h3><div class="trow wrap">${chip('data-aisp', 0, 'Gemütlich', a.speed === 0)}${chip('data-aisp', 1, 'Normal', a.speed === 1)}${chip('data-aisp', 2, 'Schnell', a.speed === 2)}</div>
+      ${c.sandbox ? '' : `<label class="toggle"><input type="checkbox" id="ai-buy" ${a.buy ? 'checked' : ''}> Darf neue Grundstücke kaufen, wenn der Platz ausgeht</label>`}
+      <h3>Zuletzt gebaut</h3><div id="ai-log">${this.aiLog()}</div>`;
+  }
+  private aiLog(): string {
+    const c = this.g.c, a = c.ai;
+    if (!a.log.length) return `<p class="muted small">${a.on ? 'Die KI sieht sich die Stadt an …' : 'Noch nichts – starte den KI-Baumeister.'}</p>`;
+    return `<ul class="ailog">${a.log.map((l) => `<li><small>${c.day - l.day === 0 ? 'heute' : c.day - l.day === 1 ? 'gestern' : `vor ${c.day - l.day} Tagen`}</small>${l.text}</li>`).join('')}</ul>`;
+  }
   /** fast forward: simulate n days in small slices so the page stays responsive */
   private ffLeft = 0;
   private async fastForward(days: number) {
@@ -438,7 +457,7 @@ export class Hud {
     this.ffLeft = days; g.setSpeed(0); this.renderPanel();
     while (this.ffLeft > 0 && g.c === c) {
       const t0 = performance.now();
-      while (this.ffLeft > 0 && performance.now() - t0 < 30) { g.sim.day(); g.ev.tick(); this.ffLeft--; }
+      while (this.ffLeft > 0 && performance.now() - t0 < 30) { g.simDay(); this.ffLeft--; }
       const e = $('#sim-ff', this.root); if (e && this.panel === 'simulate') e.firstChild!.textContent = `Simuliere … noch ${this.ffLeft} Tage `;
       this.refresh(); this.tickClock();
       await new Promise((r) => setTimeout(r, 0));
@@ -535,6 +554,16 @@ export class Hud {
       el.querySelectorAll<HTMLButtonElement>('[data-ff]').forEach((b) => b.onclick = () => this.fastForward(+b.dataset.ff!));
       el.querySelectorAll<HTMLButtonElement>('[data-ffs]').forEach((b) => b.onclick = () => { const want = +b.dataset.ffs!; let d = 0; while (d < 400 && seasonOfMonth(Math.floor((c.day + d) / 30) % 12) !== want) d++; this.fastForward(d); });
       el.querySelectorAll<HTMLButtonElement>('[data-ffstop]').forEach((b) => b.onclick = () => { this.ffLeft = 0; });
+    }
+    if (this.panel === 'ai') {
+      el.querySelectorAll<HTMLButtonElement>('[data-ai]').forEach((b) => b.onclick = () => {
+        c.ai.on = !c.ai.on; audio.sfx('click');
+        if (c.ai.on) { c.ai.bad.length = 0; if (g.speed === 0) g.setSpeed(1); }
+        this.toast(c.ai.on ? 'KI-Baumeister aktiv – die Stadt wächst jetzt von selbst' : 'KI-Baumeister angehalten', c.ai.on ? 'good' : 'info');
+        this.refresh(); this.renderPanel();
+      });
+      el.querySelectorAll<HTMLButtonElement>('[data-aisp]').forEach((b) => b.onclick = () => { c.ai.speed = +b.dataset.aisp!; audio.sfx('click'); this.renderPanel(); });
+      const ab = $<HTMLInputElement>('#ai-buy', el); if (ab) ab.onchange = () => { c.ai.buy = ab.checked; };
     }
     const ar = $<HTMLInputElement>('#autores', el); if (ar) ar.onchange = () => { g.sc.autoRes = ar.checked; if (!ar.checked) g.sc.renderer.setPixelRatio(g.sc.prMax); saveSetting('autoRes', ar.checked); };
     if (this.panel === 'lines') this.tu.bindLines(el);
