@@ -76,6 +76,8 @@ export class City {
   seasonLock = -1; todLock = false;
   /** KI-Baumeister (autopilot) settings and memory */
   ai: AiState = newAi();
+  /** traffic lights: 0 off, 1 fixed cycle, 2 adaptive (KI-Ampeln) */
+  signalMode = 2;
   plotsVersion = 1;
   roadsVersion = 1;   // bumps when the road network changes (traffic re-routes)
   zonesVersion = 1;

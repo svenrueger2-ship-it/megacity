@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { N, CELL, WATER_LEVEL } from '../config';
 import { City, DIRS } from '../city/city';
 import { Geo, glowMaterial } from './geo';
+import type { Signals } from '../city/signals';
 
 const TS = 128;          // tile size px
 const PX = TS / CELL;    // px per metre
@@ -132,6 +133,11 @@ export class RoadView {
   /** tunnel cells that are underground (cars there are hidden) */
   hiddenCells = new Uint8Array(N * N);
   private ver = -1; private terrainVer = -1;
+  /** traffic lights: poles + bulbs (3 per head: red, yellow, green), heads = cell and axis of the approach */
+  signals: Signals | null = null;
+  poles: THREE.InstancedMesh; bulbs: THREE.InstancedMesh;
+  private heads: number[] = [];
+  private sigVer = -1; private sigMode = -1;
   constructor(public c: City) {
     const mat = new THREE.MeshStandardMaterial({ map: roadAtlas(), roughness: 0.9, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); this.mesh.receiveShadow = true;
@@ -141,7 +147,58 @@ export class RoadView {
     this.lamps.geometry.setAttribute('iGlow', new THREE.InstancedBufferAttribute(new Float32Array(6000).fill(1), 1));
     this.lamps.count = 0; this.lamps.frustumCulled = false;
     this.group.add(this.mesh, this.bridges, this.lamps);
+    // traffic light: pole, arm over the lane, black housing (local +z faces the approaching cars)
+    const pg = new Geo();
+    pg.box(0, 0, 0, 0.24, 5.4, 0.24, 0x4b5563); pg.box(-1.1, 5.2, 0, 2.3, 0.18, 0.18, 0x4b5563);
+    pg.box(-2.0, 3.75, 0, 0.62, 1.7, 0.42, 0x111827); pg.box(-2.0, 3.75, -0.04, 0.82, 1.9, 0.1, 0xe5e7eb);
+    pg.box(0, 2.0, 0.14, 0.38, 0.75, 0.2, 0x111827); // small pedestrian head on the pole
+    this.poles = new THREE.InstancedMesh(pg.build(), glowMaterial(), 3000); this.poles.count = 0; this.poles.frustumCulled = false; this.poles.castShadow = true;
+    this.bulbs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.42, 0.1), new THREE.MeshBasicMaterial({ color: 0xffffff }), 9000);
+    this.bulbs.count = 0; this.bulbs.frustumCulled = false;
+    this.bulbs.setColorAt(0, new THREE.Color(0));
+    this.group.add(this.poles, this.bulbs);
   }
+  /** place the traffic light poles (after road changes or when the mode changes) */
+  private buildLights() {
+    const sg = this.signals, c = this.c, t = c.t;
+    this.heads = [];
+    if (!sg || c.signalMode === 0) { this.poles.count = 0; this.bulbs.count = 0; return; }
+    sg.refresh();
+    const m4 = new THREE.Matrix4(), off = new THREE.Matrix4();
+    let pn = 0, bn = 0;
+    for (const j of sg.list) {
+      const x = j.i % N, z = (j.i / N) | 0, cx = (x + 0.5) * CELL, cz = (z + 0.5) * CELL;
+      for (let d = 0; d < 4; d++) {
+        if (!(j.arms >> d & 1) || pn >= 3000) continue;
+        const fx = DIRS[d][0], fz = DIRS[d][1];            // towards the approaching cars
+        const rx = fz, rz = -fx;                          // right-hand side of the cars (travel = -f)
+        const px = cx + fx * (CELL / 2 + 0.3) + rx * (CELL / 2 - 0.35), pz = cz + fz * (CELL / 2 + 0.3) + rz * (CELL / 2 - 0.35);
+        const ang = Math.atan2(fx, fz), h = t.heightAt(px, pz);
+        m4.makeRotationY(ang).setPosition(px, h, pz);
+        this.poles.setMatrixAt(pn++, m4);
+        for (let k = 0; k < 3; k++) { off.makeTranslation(-2.0, 4.28 - k * 0.53, 0.23); this.bulbs.setMatrixAt(bn++, m4.clone().multiply(off)); }
+        this.heads.push(j.i, d === 1 || d === 3 ? 0 : 1);
+      }
+    }
+    this.poles.count = pn; this.bulbs.count = bn;
+    this.poles.instanceMatrix.needsUpdate = true; this.bulbs.instanceMatrix.needsUpdate = true;
+  }
+  /** every frame: light the right bulbs */
+  tickLights() {
+    const sg = this.signals; if (!sg) return;
+    if (this.sigVer !== this.c.roadsVersion || this.sigMode !== this.c.signalMode || this.terrainVer !== this.sigTerrain) { this.sigVer = this.c.roadsVersion; this.sigMode = this.c.signalMode; this.sigTerrain = this.terrainVer; this.buildLights(); }
+    const H = this.heads, col = this.bulbs.instanceColor; if (!col || !H.length) return;
+    const a = col.array as Float32Array;
+    for (let h = 0; h < H.length / 2; h++) {
+      const st = sg.state(H[h * 2], H[h * 2 + 1]), o = h * 9;
+      // red, yellow, green: lit (HDR, blooms) or dark glass
+      a[o] = st === 2 ? 3.2 : 0.12; a[o + 1] = st === 2 ? 0.25 : 0.03; a[o + 2] = st === 2 ? 0.2 : 0.03;
+      a[o + 3] = st === 1 ? 3.0 : 0.12; a[o + 4] = st === 1 ? 1.9 : 0.09; a[o + 5] = st === 1 ? 0.1 : 0.02;
+      a[o + 6] = st === 0 ? 0.15 : 0.02; a[o + 7] = st === 0 ? 3.0 : 0.1; a[o + 8] = st === 0 ? 1.1 : 0.05;
+    }
+    col.needsUpdate = true;
+  }
+  private sigTerrain = -1;
   mask(x: number, z: number): number {
     const c = this.c, r = c.road[z * N + x]; let m = 0;
     for (let d = 0; d < 4; d++) {

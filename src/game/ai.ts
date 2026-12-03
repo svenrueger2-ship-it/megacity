@@ -16,11 +16,13 @@ export class AiBuilder {
   /** no room left for new blocks in the owned land */
   private stuck = false;
   /** stats are only recomputed by the next sim day: one utility per day, otherwise it would build duplicates */
-  private utilDone = false;
   /** a needed service is too expensive: no new blocks / decorations until the money is there */
   private saving = false;
+  /** what the AI is waiting for (shown in the panel when it does not build) */
+  status = '';
+  private svcAt = new Map<string, number>();
   /** at most one new street block per day, whatever the speed */
-  private blockDone = false;
+  private blockN = 0; private blockMax = 1; private utilN = 0; private utilMax = 1;
   private toastAt = 0;
   constructor(private g: Game) {}
   private get c(): City { return this.g.c; }
@@ -32,26 +34,34 @@ export class AiBuilder {
     if (c.day % 90 === 0) a.bad.length = 0;
     if (!c.sandbox && c.day % 30 === 0) this.taxes();
     if (--this.wait > 0) return;
-    const acts = a.speed === 0 ? 1 : a.speed === 1 ? 1 : 3;
-    this.wait = a.speed === 0 ? 3 : 1;
+    // per day: actions, new street blocks, utilities (0 gemütlich … 3 turbo)
+    const sp = Math.max(0, Math.min(3, a.speed));
+    const acts = [1, 3, 6, 12][sp];
+    this.blockMax = [1, 1, 2, 3][sp]; this.utilMax = [1, 1, 2, 3][sp];
+    this.wait = sp === 0 ? 2 : 1;
     let roads = false, svc = false;
-    this.utilDone = false; this.blockDone = false;
-    for (let k = 0; k < acts; k++) {
+    this.utilN = 0; this.blockN = 0;
+    const t0 = performance.now();
+    for (let k = 0; k < acts && performance.now() - t0 < 22; k++) { // time budget: no frame hitches in big cities
       const r = this.act();
       if (!r) break;
       if (r === 'road') roads = true; else svc = true;
     }
     if (roads) this.g.traffic.roadsChanged();
-    if (roads || svc) { this.g.sim.updateFields(true); this.g.ev.tick(); }
+    if (roads || svc) this.g.ev.tick(); // coverage fields follow with the next sim days (expensive to force)
   }
 
   // ------------------------------------------------------------------ money
   private reserve(): number { const c = this.c; return c.sandbox ? -Infinity : Math.max(3000, c.st.expenseM * 0.5); }
-  private afford(cost: number): boolean { const c = this.c; return c.sandbox || c.money - cost >= this.reserve(); }
+  private afford(cost: number): boolean { const c = this.c; return c.sandbox || c.money - cost >= this.reserve() * (this.critical ? 0 : 1); }
+  /** power / water shortage: may use the reserve (and a loan) – without them the city falls apart */
+  private critical = false;
+  /** saving for a sewage plant: no new quarters until it stands */
+  private sewWait = false;
 
   private say(text: string, big = false) {
     const c = this.c, a = c.ai;
-    a.acts++;
+    a.acts++; this.status = '';
     a.log.unshift({ day: c.day, text }); if (a.log.length > 14) a.log.length = 14;
     const now = performance.now();
     if (big && now - this.toastAt > 6000) { this.toastAt = now; this.g.ev.toast('KI-Baumeister: ' + text, 'info'); }
@@ -61,15 +71,20 @@ export class AiBuilder {
   private act(): '' | 'road' | 'svc' {
     if (!this.anchor()) return '';
     const c = this.c;
-    if (c.money < 0 && !c.sandbox) return '';
-    this.saving = false;
+    if (c.money < 0 && !c.sandbox) { this.status = 'Stadtkasse im Minus – wartet auf Einnahmen'; return ''; }
+    this.saving = false; this.sewWait = false;
     const r = this.utilities() || this.services();
     if (r) return r;
     if (this.saving) {
-      // still let the town grow when people are queueing for homes – that is what pays for the service
-      const free = this.freeLots();
-      if (c.st.demand[Zone.Res] > 35 && free[Zone.Res] < 8) return this.zoneMore();
-      return '';
+      // a cheap loan instead of months of saving – only with positive cash flow and few loans
+      const flow = c.st.incomeM - c.st.expenseM;
+      if (!c.sandbox && c.loans.length < 2 && flow > 1500 && c.st.pop >= 300) {
+        const k = c.st.pop > 1500 && flow > 3000 ? 1 : 0;
+        if (this.g.sim.takeLoan(k)) { this.say(`Kredit aufgenommen (${k ? '75.000' : '25.000'} €), um schneller zu bauen`, true); this.saving = false; const r2 = this.utilities() || this.services(); if (r2) return r2; }
+      }
+      // the town keeps growing while saving – new homes and jobs are what pay for the service
+      if (this.saving && !this.sewWait) return this.zoneMore(true) || (this.stuck ? this.buyLand() : '');
+      if (this.saving) return '';
     }
     return this.zoneMore() || this.beautify() || this.buyLand();
   }
@@ -78,8 +93,13 @@ export class AiBuilder {
   private taxes() {
     const c = this.c, st = c.st, T = c.taxes;
     const flow = st.incomeM - st.expenseM;
-    if (c.money < 5000 && flow < 0) { let ch = false; for (let z = 1; z < T.length; z++) if (T[z] < 13) { T[z]++; ch = true; } if (ch) this.say('Steuern um 1 % erhöht – die Stadtkasse ist knapp', true); }
-    else if (c.money > 60000 && flow > 0) { let ch = false; for (let z = 1; z < T.length; z++) if (T[z] > 9) { T[z]--; ch = true; } if (ch) this.say('Steuern um 1 % gesenkt – die Kasse ist gut gefüllt'); }
+    // in debt with losses: trim the service budget (cheaper upkeep), back to normal once the city earns money again
+    if (c.money < 0 && flow < 0 && c.serviceBudget > 75) { c.serviceBudget -= 5; this.say(`Sparkurs: Budget der Dienste auf ${c.serviceBudget} % gesenkt`, true); }
+    else if (flow > 1000 && c.money > 5000 && c.serviceBudget < 100) { c.serviceBudget = Math.min(100, c.serviceBudget + 5); this.say(`Budget der Dienste wieder auf ${c.serviceBudget} % erhöht`); }
+    // taxes above 11 % choke the demand (older versions of the AI could raise them to 13 %)
+    if (flow > -500 && T.some((v, z) => z > 0 && v > 11)) { for (let z = 1; z < T.length; z++) if (T[z] > 11) T[z]--; this.say('Steuern gesenkt – zu hohe Steuern bremsen den Zuzug'); return; }
+    if (c.money < 3000 && flow < 0) { let ch = false; for (let z = 1; z < T.length; z++) if (T[z] < 11) { T[z]++; ch = true; } if (ch) this.say('Steuern um 1 % erhöht – die Stadtkasse ist knapp', true); }
+    else if (c.money > 20000 && flow > 0) { let ch = false; for (let z = 1; z < T.length; z++) if (T[z] > 10) { T[z]--; ch = true; } if (ch) this.say('Steuern um 1 % gesenkt – die Kasse ist gut gefüllt'); }
   }
 
   // ------------------------------------------------------------------ anchor: where the AI city grid sits
@@ -129,16 +149,18 @@ export class AiBuilder {
     for (let i = 0; i < N * N; i++) { const z = c.zone[i]; if (z && c.bld[i] < 0 && c.acc[i] <= 4) free[z]++; }
     return free;
   }
-  private zoneMore(): '' | 'road' | 'svc' {
+  private zoneMore(saving = false): '' | 'road' | 'svc' {
     const c = this.c, d = c.st.demand, free = this.freeLots();
     const types = [Zone.Res, Zone.Com, Zone.Ind, Zone.Office, Zone.Leisure].filter((t) => c.zoneUnlocked(t));
     // demand that is not yet met by empty zoned lots
-    const want = types.filter((t) => d[t] > 8 && free[t] < 10 + c.st.pop / 60);
-    if (!want.length && c.st.pop > 0) return '';
-    if (!c.st.pop && free[Zone.Res] > 40) return '';
-    if (this.blockDone) return '';
+    // build ahead of demand – faster speeds keep a bigger stock of empty lots ready
+    const ahead = [10, 16, 22, 30][Math.max(0, Math.min(3, c.ai.speed))];
+    const want = types.filter((t) => d[t] > 0 && free[t] < ahead + c.st.pop / 30);
+    if (!want.length && c.st.pop > 0) { this.status = 'Genug freie Bauplätze – wartet auf Nachfrage'; return ''; }
+    if (!c.st.pop && free[Zone.Res] > ahead * 3) { this.status = 'Wartet auf die ersten Einwohner'; return ''; }
+    if (this.blockN >= (saving ? 1 : this.blockMax)) return '';
     if (!this.newBlock()) return '';
-    this.blockDone = true;
+    this.blockN++;
     return 'road';
   }
 
@@ -160,10 +182,19 @@ export class AiBuilder {
     }
     cands.sort((p, q) => p.s - q.s);
     this.stuck = cands.length === 0;
+    if (this.stuck) this.status = c.sandbox ? 'Kein Platz mehr für neue Viertel' : 'Kein Platz mehr auf deinen Grundstücken';
     for (const { i, j } of cands.slice(0, 6)) {
       const r = this.buildBlock(i, j);
       if (r === 'ok') return true;
-      if (r === 'money') return false;
+      if (r === 'money') {
+        // people want to move in but the till is empty: a small loan pays for itself through new taxpayers
+        const flow = c.st.incomeM - c.st.expenseM;
+        if (!c.sandbox && c.loans.length < 1 && flow > 800 && c.st.demand[Zone.Res] > 25 && c.st.pop >= 200 && this.g.sim.takeLoan(0)) {
+          this.say('Kredit über 25.000 € aufgenommen – für neue Wohnviertel', true);
+          if (this.buildBlock(i, j) === 'ok') return true;
+        }
+        this.status = 'Spart für ein neues Viertel'; return false;
+      }
       a.bad.push(j * 64 + i); if (a.bad.length > 300) a.bad.splice(0, 100);
     }
     return false;
@@ -200,7 +231,7 @@ export class AiBuilder {
     const zone = this.pickZone(i, j);
     const zoneCost = zone > 0 ? 36 * 10 * c.priceIndex : zone < 0 ? 6000 : 0;
     // keep an emergency buffer for power, water, garbage and services before opening new quarters
-    const buffer = c.sandbox ? 0 : Math.min(25000, 6000 + c.st.pop * 10);
+    const buffer = c.sandbox ? 0 : Math.min(20000, 4000 + c.st.pop * 6) / (1 + c.ai.speed * 0.5);
     if (!this.afford(cost + zoneCost + buffer)) return 'money';
     for (const [run, ty] of runs) c.buildRoad(run, ty);
     // interior
@@ -259,11 +290,17 @@ export class AiBuilder {
   }
   private utilities(): '' | 'svc' | 'road' {
     const c = this.c, st = c.st, u = this.unserved();
-    if (this.utilDone) return '';
+    if (this.utilN >= this.utilMax) return '';
     let zoned = 0; for (let i = 0; i < N * N; i++) if (c.zone[i]) { zoned++; if (zoned > 4) break; }
     if (!zoned) return '';
-    const r = this.utilities2(st, u);
-    if (r) this.utilDone = true;
+    const lim = Math.max(3, u.zones * 0.08); // a few buildings on a windless summer day are no emergency
+    const short = st.powerCap === 0 || st.waterCap === 0 || u.power > lim || u.water > lim;
+    this.critical = short;
+    let r = this.utilities2(st, u);
+    if (!r && short && !c.sandbox && c.st.pop >= 200 && c.loans.length < 2 && c.money < 25000 && c.st.incomeM - c.st.expenseM > 0 && this.g.sim.takeLoan(0)) { this.say('Notkredit über 25.000 € – Strom und Wasser gehen vor', true); r = this.utilities2(st, u); }
+    this.critical = false;
+    if (r) this.utilN++;
+    else if (short) this.status = u.power > 0 || st.powerCap === 0 ? 'Strom fehlt – kein Geld für ein Kraftwerk' : 'Wasser fehlt – kein Geld für Wasserversorgung';
     return r;
   }
   private utilities2(st: City['st'], u: { power: number; water: number }): '' | 'svc' {
@@ -287,8 +324,11 @@ export class AiBuilder {
     }
     // sewage
     if (st.pop >= 300 && c.svcUnlocked('sewage') && st.sewage > st.sewageCap * 0.85) {
-      if (!this.afford(c.price(SVC.sewage.cost))) this.saving = true;
-      else if (this.place('sewage', 'shore', true)) { this.say('Kläranlage am Ufer gebaut', true); return 'svc'; }
+      // overflowing sewage makes everybody unhappy: treat like a power cut
+      const was = this.critical; if (st.sewage > st.sewageCap) this.critical = true;
+      const ok = this.afford(c.price(SVC.sewage.cost)); this.critical = was;
+      if (!ok) { this.saving = true; this.sewWait = true; this.status = 'Spart für eine Kläranlage – Abwasser läuft über'; }
+      else { const was2 = this.critical; this.critical = true; const okp = this.place('sewage', 'shore', true); this.critical = was2; if (okp) { this.say('Kläranlage am Ufer gebaut', true); return 'svc'; } }
     }
     // garbage
     const full = st.landfillCap > 0 && st.landfillFill > st.landfillCap * 0.85;
@@ -296,7 +336,7 @@ export class AiBuilder {
     if (st.pop >= 300 && st.garbageUncollected > 0 && st.garbageProd <= st.garbageCap * 0.85 && !full) {
       // capacity is fine, but some quarters are outside the collection radius
       const tgt = this.uncovered(this.g.sim.f.garbage);
-      if (tgt && !this.afford(c.price(SVC[gid].cost))) this.saving = true;
+      if (tgt && !this.afford(c.price(SVC[gid].cost))) { this.saving = true; this.status = 'Spart für die Müllabfuhr entlegener Viertel'; }
       else if (tgt && this.place(gid, 'near', true, tgt[0], tgt[1])) { this.say(gid === 'landfill' ? 'Mülldeponie für entlegene Viertel gebaut' : 'Recyclinghof für entlegene Viertel gebaut', true); return 'svc'; }
     }
     if (st.pop >= 60 && (st.garbageProd > st.garbageCap * 0.85 || full)) {
@@ -319,8 +359,9 @@ export class AiBuilder {
       const tgt = this.uncovered(f[fld] as Float32Array);
       if (!tgt) continue;
       // needed but too expensive right now: save money instead of opening new blocks
-      if (!this.afford(c.price(SVC[id].cost))) { this.saving = true; return ''; }
-      if (this.place(id, 'near', false, tgt[0], tgt[1])) { this.g.sim.updateFields(true); this.say(`${name} gebaut – mehr Zufriedenheit im Viertel`, true); return 'svc'; }
+      if (!this.afford(c.price(SVC[id].cost))) { this.saving = true; this.status = `Spart für ${name} (${Math.round(c.price(SVC[id].cost)).toLocaleString('de-DE')} €)`; return ''; }
+      if (c.day - (this.svcAt.get(id) ?? -99) < 4) continue; // coverage fields only refresh every few days
+      if (this.place(id, 'near', false, tgt[0], tgt[1])) { this.svcAt.set(id, c.day); this.say(`${name} gebaut – mehr Zufriedenheit im Viertel`, true); return 'svc'; }
     }
     // little parks when the town lacks leisure (cheap, raise happiness and land value)
     if (st.pop >= 120 && st.needs[3] < 35 && this.afford(c.price(SVC.park.cost) * 2)) { const r = this.smallPark(); if (r) return r; }
@@ -361,7 +402,12 @@ export class AiBuilder {
     }
     return true;
   }
+  private radDay = -1; private radV = 6;
   private cityRadius(): number {
+    if (this.radDay === this.c.day) return this.radV;
+    this.radDay = this.c.day; this.radV = this.cityRadius2(); return this.radV;
+  }
+  private cityRadius2(): number {
     const c = this.c, a = c.ai; let r = 6;
     for (const b of c.buildings) if (b && b.kind === 'zone') r = Math.max(r, Math.hypot(b.x - a.cx, b.z - a.cz));
     for (let i = 0; i < N * N; i++) if (c.zone[i]) r = Math.max(r, Math.hypot(i % N - a.cx, ((i / N) | 0) - a.cz));
@@ -378,7 +424,12 @@ export class AiBuilder {
     const r0 = mode === 'near' ? 0 : Math.max(2, R + 1), r1 = mode === 'near' ? 9 : R + (mode === 'shore' ? 45 : 18);
     const ox = Math.round(mode === 'near' ? tx : a.cx), oz = Math.round(mode === 'near' ? tz : a.cz);
     const step = r1 - r0 > 20 ? 2 : 1;
-    for (let dz = -r1; dz <= r1; dz += step) for (let dx = -r1; dx <= r1; dx += step) {
+    // rings from the inside out; stop a few rings after enough candidates were found
+    let enoughAt = -1;
+    for (let ring = Math.floor(r0); ring <= r1; ring += step) {
+      if (enoughAt >= 0 && ring > enoughAt + (mode === 'high' ? 10 : 4)) break;
+      if (enoughAt < 0 && cands.length >= 12) enoughAt = ring;
+      for (let dz = -ring; dz <= ring; dz += step) for (let dx = -ring; dx <= ring; dx += Math.abs(dz) === ring ? step : 2 * ring) {
       const dist = Math.hypot(dx, dz); if (dist < r0 || dist > r1) continue;
       const x = ox + dx, z = oz + dz;
       if (!c.inside(x, z)) continue;
@@ -393,6 +444,7 @@ export class AiBuilder {
         if (mode === 'edge' && s.pollution) sc -= Math.cos(Math.atan2(z - a.cz, x - a.cx) - a.ang) * 12;
         if (needRoad) sc += 12;
         cands.push({ x, z, rot, s: sc, needRoad });
+      }
       }
     }
     cands.sort((p, q) => p.s - q.s);

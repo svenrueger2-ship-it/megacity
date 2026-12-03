@@ -439,3 +439,5 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ac); outlin
 .ailog { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .ailog li { font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.04); display: grid; gap: 1px; }
 .ailog li small { color: var(--mu); font-size: 10.5px; }
+.panel h3 .ic { display: inline-block; vertical-align: -3px; margin-right: 4px; }
+.aistat { margin: 8px 0 0; color: var(--ok); min-height: 1em; } .aistat:empty { display: none; }

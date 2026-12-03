@@ -1,6 +1,7 @@
 // In-game user interface: top bar, build categories, tool tray, panels (inspector, budget, statistics,
 // milestones, notices, menu), camera controls, photo mode, toasts.
 
+import { SIGNAL_MODES } from '../city/signals';
 import { Game, Tool, Selection } from '../game/game';
 import { icon } from './icons';
 import { ROADS, ZONE_NAMES, ZONE_COLORS, N, CELL, Zone } from '../config';
@@ -67,7 +68,7 @@ export class Hud {
         </div>
         <div class="tright">
           <button class="ib" id="undo" title="Rückgängig (Strg+Z)">${icon('undo')}</button>
-          <button class="ib aib" id="aibtn" data-p="ai" title="KI-Baumeister: baut die Stadt selbstständig weiter">${icon('bot')}<i class="aidot"></i></button>
+          <button class="ib aib" id="aibtn" data-p="ai" title="KI-Zentrale: KI-Baumeister und KI-Ampeln">${icon('bot')}<i class="aidot"></i></button>
           <button class="ib" data-p="simulate" title="Simulation: Jahreszeit, Wetter, Uhrzeit, Vorspulen">${icon('cloudsun')}</button>
           <button class="ib" data-p="policies" title="Verordnungen">${icon('policy')}</button>
           <button class="ib" data-p="notices" title="Meldungen">${icon('bell')}<i class="badge" id="nbadge"></i></button>
@@ -221,6 +222,7 @@ export class Hud {
     if (c.sandbox) $('#s-money', this.root).textContent = '∞ Sandbox'; else tween($('#s-money', this.root), c.money, eur);
     $('#s-money', this.root).classList.toggle('neg', !c.sandbox && c.money < 0);
     $('#aibtn', this.root).classList.toggle('on', c.ai.on);
+    if (this.panel === 'ai') { const st = $('#ai-stat', this.root); if (st) st.textContent = this.aiStatus(); const w = $('#sig-w', this.root); if (w) w.textContent = this.sigWait(); const n = $('#sig-n', this.root); if (n) n.textContent = String(g.traffic.signals.list.length); }
     if (this.panel === 'ai' && c.ai.log.length && c.ai.log[0].day !== this.aiSeen) { this.aiSeen = c.ai.log[0].day; const l = $('#ai-log', this.root); if (l) l.innerHTML = this.aiLog(); }
     const flow = st.incomeM - st.expenseM;
     $('#s-flow', this.root).textContent = `${flow >= 0 ? '+' : ''}${eur(flow)}/Monat`;
@@ -293,7 +295,7 @@ export class Hud {
     else if (p === 'milestones') body = head('Meilensteine', 'trophy') + this.milestonesHtml();
     else if (p === 'notices') body = head('Meldungen', 'bell') + this.noticesHtml();
     else if (p === 'menu') body = head('Menü', 'menu') + this.menuHtml();
-    else if (p === 'ai') body = head('KI-Baumeister', 'bot') + this.aiHtml();
+    else if (p === 'ai') body = head('KI-Zentrale', 'bot') + this.aiHtml();
     else if (p === 'policies') body = head('Verordnungen', 'policy') + this.policiesHtml();
     else if (p === 'saves') body = head('Speichern', 'save') + `<div id="slots">Lade …</div>`;
     else if (p === 'wishes') body = head('Fan-Wünsche & Roadmap', 'heart') + wishesHtml();
@@ -439,11 +441,18 @@ export class Hud {
     const c = this.g.c, a = c.ai;
     const chip = (attr: string, v: string | number, label: string, on: boolean) => `<button class="chip ${on ? 'on' : ''}" ${attr}="${v}">${label}</button>`;
     return `<p class="muted small">Die KI baut deine Stadt selbstständig weiter – mit denselben Regeln und Kosten wie du: Straßenblöcke, Zonen nach Nachfrage, Strom, Wasser, Müll, Schulen, Kliniken, Polizei, Feuerwehr und Parks.${c.sandbox ? '' : ' Sie hält eine Geldreserve und passt bei Geldnot die Steuern an.'} Deine eigenen Gebäude und Zonen rührt sie nicht an.</p>
-      <button class="btn aitog ${a.on ? 'on' : ''}" data-ai="toggle">${icon(a.on ? 'pause' : 'play', 16)} ${a.on ? 'KI-Baumeister anhalten' : 'KI-Baumeister starten'}</button>
-      <h3>Tempo</h3><div class="trow wrap">${chip('data-aisp', 0, 'Gemütlich', a.speed === 0)}${chip('data-aisp', 1, 'Normal', a.speed === 1)}${chip('data-aisp', 2, 'Schnell', a.speed === 2)}</div>
+      <h3>${icon('bot', 16)} KI-Baumeister</h3><button class="btn aitog ${a.on ? 'on' : ''}" data-ai="toggle">${icon(a.on ? 'pause' : 'play', 16)} ${a.on ? 'KI-Baumeister anhalten' : 'KI-Baumeister starten'}</button>
+      <p class="small aistat" id="ai-stat">${this.aiStatus()}</p>
+      <h3>Tempo</h3><div class="trow wrap">${chip('data-aisp', 0, 'Gemütlich', a.speed === 0)}${chip('data-aisp', 1, 'Normal', a.speed === 1)}${chip('data-aisp', 2, 'Schnell', a.speed === 2)}${chip('data-aisp', 3, 'Turbo', a.speed === 3)}</div>
       ${c.sandbox ? '' : `<label class="toggle"><input type="checkbox" id="ai-buy" ${a.buy ? 'checked' : ''}> Darf neue Grundstücke kaufen, wenn der Platz ausgeht</label>`}
-      <h3>Zuletzt gebaut</h3><div id="ai-log">${this.aiLog()}</div>`;
+      <h3>Zuletzt gebaut</h3><div id="ai-log">${this.aiLog()}</div>
+      <h3>${icon('traffic', 16)} Ampeln</h3>
+      <p class="muted small">Ampeln stehen an allen Kreuzungen und an Einmündungen von Alleen. <b>KI-Ampeln</b> zählen die wartenden und heranfahrenden Autos und geben der vollen Richtung Grün – an leeren Kreuzungen muss niemand warten.</p>
+      <div class="trow wrap">${SIGNAL_MODES.map((n, k) => chip('data-sig', k, n, c.signalMode === k)).join('')}</div>
+      <div class="grid2" style="margin-top:8px"><div class="tile"><small>Ampelkreuzungen</small><b id="sig-n">${this.g.traffic.signals.list.length}</b></div><div class="tile"><small>Ø Wartezeit an Rot</small><b id="sig-w">${this.sigWait()}</b></div></div>`;
   }
+  private sigWait(): string { const w = this.g.traffic.signals.avgWait; return this.g.c.signalMode === 0 ? '–' : w > 0 ? `${w.toFixed(1)} s` : 'noch keine'; }
+  private aiStatus(): string { const g = this.g, a = g.c.ai; return !a.on ? '' : g.ai.status ? `⏳ ${g.ai.status}` : '🔨 Baut gerade …'; }
   private aiLog(): string {
     const c = this.g.c, a = c.ai;
     if (!a.log.length) return `<p class="muted small">${a.on ? 'Die KI sieht sich die Stadt an …' : 'Noch nichts – starte den KI-Baumeister.'}</p>`;
@@ -564,6 +573,7 @@ export class Hud {
       });
       el.querySelectorAll<HTMLButtonElement>('[data-aisp]').forEach((b) => b.onclick = () => { c.ai.speed = +b.dataset.aisp!; audio.sfx('click'); this.renderPanel(); });
       const ab = $<HTMLInputElement>('#ai-buy', el); if (ab) ab.onchange = () => { c.ai.buy = ab.checked; };
+      el.querySelectorAll<HTMLButtonElement>('[data-sig]').forEach((b) => b.onclick = () => { c.signalMode = +b.dataset.sig!; audio.sfx('click'); this.toast(`Ampeln: ${SIGNAL_MODES[c.signalMode]}`, 'info'); this.renderPanel(); });
     }
     const ar = $<HTMLInputElement>('#autores', el); if (ar) ar.onchange = () => { g.sc.autoRes = ar.checked; if (!ar.checked) g.sc.renderer.setPixelRatio(g.sc.prMax); saveSetting('autoRes', ar.checked); };
     if (this.panel === 'lines') this.tu.bindLines(el);

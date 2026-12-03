@@ -127,7 +127,7 @@ export class Game {
     }
     this.plotsVer = -1;
     this.sim = new Sim(this.c); this.traffic = new Traffic(this.c); this.citizens = new Citizens(this.c, this.traffic); this.follow = -1;
-    this.tv = new TerrainView(this.t); this.rv = new RoadView(this.c); this.ov = new ObjectsView(this.c, this.traffic, this.citizens); this.overlay = new Overlay(this.c);
+    this.tv = new TerrainView(this.t); this.rv = new RoadView(this.c); this.rv.signals = this.traffic.signals; this.ov = new ObjectsView(this.c, this.traffic, this.citizens); this.overlay = new Overlay(this.c);
     this.live = new ParkLive(this.c); this.pv = new ParkView(this.c, this.live); this.followGuest = -1;
     this.ov.running = (b) => this.live.running(b);
     this.ov.riders = (b) => this.live.ridersOf(b);
@@ -179,7 +179,7 @@ export class Game {
     if (this.t.dirty.length) { this.tv.sync(); this.terrainVersion++; }
     this.tv.setSeason(c.season);
     if (this.plotsVer !== c.plotsVersion) { this.plotsVer = c.plotsVersion; setOwnedPlots(c.sandbox ? c.owned.fill(1) : c.owned); }
-    this.rv.update(this.terrainVersion);
+    this.rv.update(this.terrainVersion); this.rv.tickLights();
     timeUniform.value = this.time;
     { const sz = this.sc.renderer.getDrawingBufferSize(_v2); this.ov.pointScale = sz.y / (2 * Math.tan(this.sc.camera.fov * Math.PI / 360)); }
     this.ov.lodDist = LOD_DIST[this.sc.quality]; this.ov.update(c.season, this.terrainVersion, this.time, dt, this.sc.camera);

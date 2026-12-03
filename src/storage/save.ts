@@ -42,7 +42,7 @@ async function get<T>(store: string, key: string): Promise<T | undefined> {
   return new Promise((res, rej) => { const tx = d.transaction(store, 'readonly'); const r = tx.objectStore(store).get(key); r.onsuccess = () => res(r.result as T); r.onerror = () => rej(r.error); });
 }
 
-const CITY_KEYS = ['name', 'mode', 'money', 'taxes', 'serviceBudget', 'loans', 'day', 'tod', 'milestone', 'notices', 'noticeId', 'peakPop', 'policies', 'priceIndex', 'wageIndex', 'inflation', 'phase', 'phaseMonths', 'seasonLock', 'todLock', 'ai'] as const;
+const CITY_KEYS = ['name', 'mode', 'money', 'taxes', 'serviceBudget', 'loans', 'day', 'tod', 'milestone', 'notices', 'noticeId', 'peakPop', 'policies', 'priceIndex', 'wageIndex', 'inflation', 'phase', 'phaseMonths', 'seasonLock', 'todLock', 'ai', 'signalMode'] as const;
 
 export async function saveGame(g: Game, slot: Slot): Promise<void> {
   const c = g.c, t = g.t;

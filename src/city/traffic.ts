@@ -4,6 +4,7 @@
 
 import { N, CELL, ROADS, Zone } from '../config';
 import { City, DIRS, Building } from './city';
+import { Signals } from './signals';
 
 export interface Car {
   path: Int32Array; k: number; t: number; speed: number; maxSpeed: number; kind: number; color: number;
@@ -42,7 +43,9 @@ export class Traffic {
   /** weather speed factor */
   speedFactor = 1;
 
-  constructor(public c: City) {}
+  /** traffic lights at junctions */
+  signals: Signals;
+  constructor(public c: City) { this.signals = new Signals(c); }
 
   reset() { this.cars = []; this.occ.fill(0); this.load.fill(0); }
 
@@ -178,6 +181,25 @@ export class Traffic {
     while (this.spawnAcc >= 1 && tries++ < 8) { this.spawnAcc -= 1; this.spawn(); }
     if (this.spawnAcc > 4) this.spawnAcc = 4;
 
+    const sg = this.signals, lights = c.signalMode > 0;
+    if (lights) {
+      sg.refresh();
+      // KI-Ampeln: every light sees the cars queueing in front of it (and the ones just behind them)
+      const q = sg.queue;
+      for (const car of this.cars) {
+        if (car.park > 0) continue;
+        const p = car.path;
+        for (let a = 1; a <= 2; a++) {
+          if (car.k + a >= p.length) break;
+          const ji = sg.at[p[car.k + a]]; if (ji < 0) continue;
+          const from = p[car.k + a - 1], to = p[car.k + a];
+          const axis = Math.abs(to - from) === 1 ? 0 : 1;
+          q[ji * 2 + axis] += (a === 1 ? 1 : 0.5) + Math.min(2, car.wait * 0.2);
+          break;
+        }
+      }
+      sg.update(dt);
+    }
     let flow = 0, moving = 0;
     for (const car of this.cars) {
       const p = car.path;
@@ -193,17 +215,27 @@ export class Traffic {
       if (!r || !r.cars) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); continue; } // road was demolished
       const vmax = r.speed * car.maxSpeed * 1.6 * this.speedFactor; // time compression: commutes take about an in-game hour
       // queue if the next cell is full
-      let blocked = false;
+      let blocked = false, red = false;
       if (car.t > 0.55 && car.k < p.length - 1) {
         const nx = p[car.k + 1], nr = ROADS[c.road[nx]];
         if (!nr || !nr.cars) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); continue; }
         // queue when the next cell is full – but never wait forever (prevents gridlock at junctions)
         if ((this.occ[nx] >= nr.capacity && car.wait < 4) || this.block[nx]) blocked = true;
       }
+      // traffic light in front: brake early, stop exactly at the line; on yellow only if there is still room to brake
+      if (lights && !blocked && car.t > 0.2 && car.k < p.length - 1) {
+        const nx = p[car.k + 1];
+        if (sg.at[nx] >= 0) {
+          const st = sg.state(nx, Math.abs(nx - cur) === 1 ? 0 : 1);
+          if ((st === 2 && car.t < 0.86) || (st === 1 && car.t < 0.6)) { red = true; blocked = true; }
+        }
+      }
       const targetV = blocked ? 0 : vmax * (this.occ[cur] > r.capacity ? 0.5 : 1);
       car.speed += (targetV - car.speed) * Math.min(1, dt * 2.5);
-      if (blocked) { car.wait += dt; if (car.wait > 25 && !this.block[p[Math.min(p.length - 1, car.k + 1)]]) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } } else car.wait = Math.max(0, car.wait - dt * 2);
+      if (red) { if (car.wait === 0) sg.stops++; sg.waitSum += dt; }
+      if (blocked) { car.wait += dt; if (car.wait > 25 && !red && !this.block[p[Math.min(p.length - 1, car.k + 1)]]) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } } else car.wait = Math.max(0, car.wait - dt * 2);
       car.t += car.speed * dt / CELL;
+      if (red && car.t > 0.84) { car.t = 0.84; car.speed = 0; }
       while (car.t >= 1) {
         if (car.k >= p.length - 1) { car.t = 0.6; car.park = 0.001; this.occ[cur] = Math.max(0, this.occ[cur] - 1); break; }
         this.occ[cur] = Math.max(0, this.occ[cur] - 1);
@@ -214,7 +246,7 @@ export class Traffic {
       }
       if (!car.alive) continue;
       this.place(car);
-      flow += Math.min(1, car.speed / Math.max(1, vmax)); moving++;
+      if (!red) { flow += Math.min(1, car.speed / Math.max(1, vmax)); moving++; } // waiting at a red light is orderly, not a jam
     }
     // remove arrived / stuck cars
     if (this.cars.some((x) => !x.alive)) {
