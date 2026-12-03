@@ -451,6 +451,7 @@ export class Hud {
       <button class="btn" data-m="save">${icon('save', 16)} Speichern</button>
       <button class="btn" data-m="load">${icon('update', 16)} Laden</button>
       <h3>Grafik</h3><div class="trow wrap">${(['niedrig', 'mittel', 'hoch', 'ultra'] as Quality[]).map((k) => `<button class="chip ${q === k ? 'on' : ''}" data-q="${k}">${k}</button>`).join('')}</div>
+      <p class="muted small">${({ niedrig: 'Ohne Schatten und Effekte – für schwache Geräte', mittel: 'Schatten, Leuchten bei Nacht, Farbgebung, Wolkenschatten', hoch: 'Weiche Schatten, starkes Leuchten, Tiefenunschärfe (Miniatur-Look)', ultra: 'Maximale Auflösung, Schattenqualität und Sichtweite' } as Record<Quality, string>)[q]}</p>
       <h3>Sound</h3>
       <div class="slider"><span>Musik</span><input type="range" min="0" max="100" value="${Math.round(audio.musicVol * 100)}" id="vmus"><b>${Math.round(audio.musicVol * 100)} %</b></div>
       <div class="slider"><span>Effekte</span><input type="range" min="0" max="100" value="${Math.round(audio.sfxVol * 100)}" id="vsfx"><b>${Math.round(audio.sfxVol * 100)} %</b></div>

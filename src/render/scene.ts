@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { WORLD, CELL } from '../config';
 import { nightUniform } from './geo';
 import { clamp, smoothstep } from '../core/rng';
+import { Post } from './post';
+import { cloudUniforms } from './geo';
 
 export type Quality = 'niedrig' | 'mittel' | 'hoch' | 'ultra';
 
@@ -24,21 +26,29 @@ export class SceneCtx {
   outerSea = false;
   /** weather (smoothed): cloud cover, fog, rain, snow, lightning flash */
   wx = { cloud: 0, fog: 0, rain: 0, snow: 0, flash: 0 };
+  post: Post;
+  usePost = true;
+  time = 0;
 
   constructor(public canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.fog = this.fog;
+    this.post = new Post(this.renderer);
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(11000, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uNight: { value: 0 } },
+      uniforms: { uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uNight: { value: 0 }, uTime: { value: 0 }, uCloud: { value: 0.3 }, uCloudCol: { value: new THREE.Color() } },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }',
-      fragmentShader: `uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uSunCol; uniform float uNight; varying vec3 vDir;
+      fragmentShader: `uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uSunCol; uniform float uNight; uniform float uTime; uniform float uCloud; uniform vec3 uCloudCol; varying vec3 vDir;
         float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
+        float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
+        float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ v += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return v; }
         void main(){
           vec3 d = normalize(vDir);
           float y = max(d.y, 0.0);
@@ -49,6 +59,16 @@ export class SceneCtx {
           vec3 g = floor(d * 260.0);
           float st = step(0.9965, h(g)) * uNight * smoothstep(0.05, 0.3, d.y);
           col += vec3(st);
+          // drifting clouds, lit by the sun, thicker with cloud cover
+          if (d.y > 0.0) {
+            vec2 cp = d.xz / (d.y + 0.12) * 1.6 + vec2(uTime * 0.012, uTime * 0.005);
+            float n = fbm(cp);
+            float cov = mix(0.62, 0.22, uCloud);
+            float a = smoothstep(cov, cov + 0.28, n) * smoothstep(0.0, 0.18, d.y);
+            float lit = 0.75 + 0.35 * pow(s, 4.0) + 0.25 * (n - cov);
+            vec3 cc = uCloudCol * lit + uSunCol * pow(s, 6.0) * 0.6 * (1.0 - uNight);
+            col = mix(col, cc, a * 0.92);
+          }
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -74,7 +94,11 @@ export class SceneCtx {
   setQuality(q: Quality) {
     this.quality = q;
     const dpr = window.devicePixelRatio || 1;
-    const scale = { niedrig: 0.75, mittel: 1, hoch: 1.5, ultra: 2 }[q];
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const scale = { niedrig: touch ? 0.9 : 0.75, mittel: touch ? 1.3 : 1, hoch: 1.5, ultra: 2 }[q];
+    this.usePost = q !== 'niedrig' && this.post.ok;
+    this.post.configure({ bloom: true, levels: q === 'mittel' ? 4 : q === 'hoch' ? 5 : 6, start: q === 'mittel' ? 4 : 2, samples: q === 'mittel' && touch ? 2 : 4, dof: q === 'hoch' || q === 'ultra' });
+    this.renderer.shadowMap.type = q === 'hoch' || q === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.prMax = Math.min(dpr, scale); this.renderer.setPixelRatio(this.prMax);
     const sm = { niedrig: 0, mittel: 1024, hoch: 2048, ultra: 4096 }[q];
     this.renderer.shadowMap.enabled = sm > 0;
@@ -118,14 +142,14 @@ export class SceneCtx {
     const sunCol = new THREE.Color(1, 0.93, 0.8).lerp(new THREE.Color(1, 0.6, 0.32), low * day);
     const W = this.wx, dim = 1 - W.cloud * 0.68;
     if (day > 0.02) {
-      this.sun.color.copy(sunCol); this.sun.intensity = 2.7 * day * dim;
+      this.sun.color.copy(sunCol); this.sun.intensity = 3.3 * day * dim;
       this.sun.position.copy(this.sunDir).multiplyScalar(2500).add(target);
     } else { // moon
       this.sun.color.setRGB(0.55, 0.65, 0.95); this.sun.intensity = 0.35;
       this.sun.position.set(-this.sunDir.x, Math.abs(this.sunDir.y) + 0.4, -this.sunDir.z).normalize().multiplyScalar(2500).add(target);
     }
     this.sun.target.position.copy(target);
-    this.hemi.intensity = (0.3 + 1.15 * day) * (1 - W.cloud * 0.18) + W.flash * 3;
+    this.hemi.intensity = (0.28 + 0.62 * day) * (1 - W.cloud * 0.1) + W.cloud * 0.45 * day + W.flash * 3;
     this.hemi.color.setRGB(0.72, 0.85, 1).lerp(new THREE.Color(0.25, 0.3, 0.5), 1 - day);
     this.hemi.groundColor.setRGB(0.42, 0.36, 0.22).multiplyScalar(0.4 + 0.6 * day);
     // fog / horizon colour
@@ -139,10 +163,15 @@ export class SceneCtx {
     su.uTop.value.setRGB(0.12, 0.42, 0.86).lerp(new THREE.Color(0.32, 0.38, 0.6), low * day * 0.6).lerp(new THREE.Color(0.01, 0.02, 0.06), this.night);
     su.uTop.value.lerp(new THREE.Color(0.42, 0.46, 0.52).multiplyScalar(0.2 + 0.8 * day), W.cloud * 0.85);
     if (W.flash > 0) { su.uTop.value.lerp(new THREE.Color(0.85, 0.88, 1), W.flash); su.uHor.value.lerp(new THREE.Color(0.8, 0.82, 0.95), W.flash * 0.7); }
+    su.uTime.value = this.time; su.uCloud.value = W.cloud;
+    su.uCloudCol.value.setRGB(1, 0.98, 0.96).lerp(new THREE.Color(1, 0.78, 0.62), low * day * 0.7).multiplyScalar(0.12 + 0.95 * day).lerp(new THREE.Color(0.55, 0.57, 0.62).multiplyScalar(0.2 + 0.8 * day), W.cloud * 0.7);
+    cloudUniforms.uCloudSh.value = (0.32 + 0.3 * smoothstep(0.1, 0.45, W.cloud) - 0.55 * smoothstep(0.7, 1, W.cloud)) * day;
+    cloudUniforms.uCloudCov.value = W.cloud;
+    this.post.bloomStrength = 0.32 + this.night * 0.3; this.post.threshold = 1.05 + this.night * 0.1; this.post.focus = this.camera.position.distanceTo(target);
     su.uSun.value.copy(this.sunDir); su.uSunCol.value.copy(sunCol).multiplyScalar(1 - W.cloud * 0.95); su.uNight.value = this.night;
     this.sky.position.copy(this.camera.position);
     this.fog.near = (900 + dist * 1.5) * (1 - W.fog * 0.92) * (1 - W.rain * 0.3); this.fog.far = (4200 + dist * 4) * (1 - W.fog * 0.82) * (1 - W.rain * 0.35 - W.snow * 0.3);
-    this.renderer.toneMappingExposure = 1.05 + this.night * 0.3;
+    this.renderer.toneMappingExposure = 1.0 + this.night * 0.35;
     // shadow frustum follows the camera target
     const S = clamp(dist * 0.9, 90, 900);
     const sc = this.sun.shadow.camera as THREE.OrthographicCamera;
@@ -156,7 +185,13 @@ export class SceneCtx {
     void CELL;
   }
 
-  render() { this.renderer.render(this.scene, this.camera); }
+  render() {
+    if (this.usePost) {
+      try { this.post.render(this.scene, this.camera); return; } catch (e) { console.warn('post off', e); this.usePost = false; this.post.ok = false; }
+    }
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.scene, this.camera);
+  }
 }
 
 function mergeGeos(gs: THREE.BufferGeometry[]): THREE.BufferGeometry {

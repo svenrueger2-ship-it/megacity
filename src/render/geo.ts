@@ -122,6 +122,15 @@ export class Geo {
       this.tri(p0, q1, p1, c, 0); if (rb > 0) this.tri(p0, q0, q1, c, 0);
     }
   }
+  /** double cone: base y, belly at y+h0 (radius r), tip at y+h0+h1 */
+  diamond(x: number, y: number, z: number, r: number, h0: number, h1: number, color: number, seg = 5) {
+    const c = new THREE.Color(color), bot = [x, y, z], top = [x, y + h0 + h1, z];
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+      const p0 = [x + Math.cos(a0) * r, y + h0, z + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, y + h0, z + Math.sin(a1) * r];
+      this.tri(p0, top, p1, c, 0); this.tri(p0, p1, bot, c, 0);
+    }
+  }
   /** flat quad lying on the ground */
   ground(x: number, y: number, z: number, w: number, d: number, color: number, g = 0) {
     this.quad([x - w / 2, y, z + d / 2], [x + w / 2, y, z + d / 2], [x + w / 2, y, z - d / 2], [x - w / 2, y, z - d / 2], color, g);
@@ -156,12 +165,43 @@ export const wetUniform = { value: 0 };
 export const timeUniform = { value: 0 };
 export const windUniform = { value: 1 };
 
+/** soft moving cloud shadows on the ground and on buildings */
+function cloudNoise(): THREE.DataTexture {
+  const S = 128, d = new Uint8Array(S * S * 4);
+  const h = (x: number, y: number) => { const v = Math.sin((((x % S) + S) % S) * 127.1 + (((y % S) + S) % S) * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const vn = (x: number, y: number, f: number) => {
+    const X = x * f / S, Y = y * f / S, xi = Math.floor(X), yi = Math.floor(Y), fx = X - xi, fy = Y - yi;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), w = (a: number, b: number) => h((a % f + f) % f * 13, (b % f + f) % f * 7);
+    return (w(xi, yi) * (1 - sx) + w(xi + 1, yi) * sx) * (1 - sy) + (w(xi, yi + 1) * (1 - sx) + w(xi + 1, yi + 1) * sx) * sy;
+  };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const v = vn(x, y, 4) * 0.55 + vn(x, y, 8) * 0.28 + vn(x, y, 16) * 0.17;
+    const i = (y * S + x) * 4; d[i] = d[i + 1] = d[i + 2] = Math.round(v * 255); d[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+}
+export const cloudUniforms = { uCloudTex: { value: null as THREE.Texture | null }, uCloudSh: { value: 0.3 }, uCloudCov: { value: 0 } };
+/** GLSL: cloud shadow factor at world position wp (needs uTime) */
+export const CLOUD_GLSL = `uniform sampler2D uCloudTex; uniform float uCloudSh; uniform float uCloudCov;
+float cloudShade(vec3 wp) {
+  if (uCloudSh <= 0.001) return 1.0;
+  float n = texture2D(uCloudTex, wp.xz / 900.0 + vec2(uTime * 0.0042, uTime * 0.0017)).r;
+  float cov = mix(0.6, 0.3, uCloudCov);
+  return 1.0 - uCloudSh * smoothstep(cov, cov + 0.16, n);
+}`;
+export function cloudSetup(sh: { uniforms: Record<string, THREE.IUniform> }) {
+  if (!cloudUniforms.uCloudTex.value) cloudUniforms.uCloudTex.value = cloudNoise();
+  Object.assign(sh.uniforms, cloudUniforms); sh.uniforms.uTime = timeUniform;
+}
+
 /** MeshStandardMaterial with vertex colours + window glow at night (+ per-instance glow factor) */
 export function glowMaterial(opts: THREE.MeshStandardMaterialParameters = {}, sway = 0): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.0, ...opts });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = nightUniform; sh.uniforms.uSnow = snowUniform; sh.uniforms.uWet = wetUniform;
-    sh.uniforms.uTime = timeUniform; sh.uniforms.uWind = windUniform;
+    sh.uniforms.uTime = timeUniform; sh.uniforms.uWind = windUniform; cloudSetup(sh);
     // vegetation: crowns sway in the wind, stronger towards the top, phase varies per instance
     const swayCode = sway ? `
 #ifdef USE_INSTANCING
@@ -174,10 +214,12 @@ export function glowMaterial(opts: THREE.MeshStandardMaterialParameters = {}, sw
   transformed.x += (sin(ph) * 0.7 + sin(ph * 2.3 + 1.3) * 0.3) * sh;
   transformed.z += cos(ph * 0.8 + 0.6) * 0.5 * sh;` : '';
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nattribute float glow;\nvarying float vGlow;\n#ifdef USE_INSTANCING\nattribute float iGlow;\n#endif')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;\n#ifdef USE_INSTANCING\nvGlow *= iGlow;\n#endif' + swayCode);
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nattribute float glow;\nvarying float vGlow;\nvarying vec3 vCW;\n#ifdef USE_INSTANCING\nattribute float iGlow;\n#endif')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;\n#ifdef USE_INSTANCING\nvGlow *= iGlow;\n#endif' + swayCode)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_INSTANCING\nvCW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvCW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uSnow;\nuniform float uWet;\nvarying float vGlow;')
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uSnow;\nuniform float uWet;\nuniform float uTime;\nvarying float vGlow;\nvarying vec3 vCW;\n' + CLOUD_GLSL)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n{ float cs = cloudShade(vCW); reflectedLight.directDiffuse *= cs; reflectedLight.directSpecular *= cs; }')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n{ float upF = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnow * smoothstep(0.62, 0.9, upF) * step(vGlow, 0.01)); diffuseColor.rgb *= 1.0 - uWet * 0.18; }')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * vGlow * uNight * 1.6;');
   };

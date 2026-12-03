@@ -4,6 +4,20 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.6.1', date: '03.12.2026', title: 'Grafik-Update',
+    items: [
+      'Neue Grafik-Pipeline: Die Stadt wird in HDR gerendert – Fensterlichter, Laternen, Sonne und Wasserglitzern leuchten jetzt richtig (Bloom)',
+      'Kinoreife Farbgebung: Kontrast, Farbtöne in Licht und Schatten, Vignette',
+      'Miniatur-Look: Tiefenunschärfe für Vorder- und Hintergrund (ab Grafik „hoch“)',
+      'Wolken am Himmel, die mit dem Wind ziehen – ihre Schatten wandern über Land, Straßen und Gebäude',
+      'Neues Licht: kräftigere Sonne, weniger flaches Umgebungslicht – Schatten und Gebäudeformen kommen deutlich besser raus',
+      'Natürlichere Grastöne im Frühling und Sommer',
+      'Deutlich flüssiger, vor allem auf Android: Es wird nur noch gezeichnet, was die Kamera sieht, ferne Bäume sind extrem sparsam und werfen keine Schatten – etwa halb so viele Dreiecke pro Bild',
+      'Android: Höhere Bildschärfe bei „mittel“ (passt sich automatisch an), 90/120-Hz-Displays laufen gleichmäßig mit 60 Bildern pro Sekunde, Schatten günstiger berechnet',
+      'Grafik-Menü erklärt jetzt, was jede Stufe bietet',
+    ],
+  },
+  {
     version: '0.6.0', date: '03.12.2026', title: 'Verkehr, Tourismus & Wetter',
     items: [
       'Öffentlicher Nahverkehr: Bus, Straßenbahn, U-Bahn, Zug und Fähre – Haltestellen bauen, Linie Halt für Halt anklicken, fertig',

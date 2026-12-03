@@ -356,7 +356,7 @@ body.touch .slider input[type=range] { height: 28px; }
 /* 0.6 Android: kompaktes Menue */
 @media (max-height: 560px) {
   .mfeat { grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(560px, 100%); gap: 5px; }
-  .feat { padding: 6px 8px; display: flex; align-items: center; gap: 6px; } .feat small { display: none; } .feat b { margin: 0; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .feat .ic svg { width: 14px; height: 14px; }
+  .feat { padding: 6px 8px; display: flex; align-items: center; gap: 6px; } .feat small { display: none; } .feat b { margin: 0; font-size: 11px; line-height: 1.15; min-width: 0; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; } .feat svg { width: 15px !important; height: 15px !important; flex: none; }
   .mcard { max-height: calc(100vh - 24px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   #ng-go { position: sticky; bottom: -14px; z-index: 2; box-shadow: 0 -8px 16px rgba(12,18,28,.9); }
 }

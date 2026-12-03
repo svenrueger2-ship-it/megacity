@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { N, VN, CELL, WATER_LEVEL, WORLD, PLOTS, PLOT_CELLS } from '../config';
 import { Terrain } from '../world/terrain';
 import { hash01, clamp, smoothstep } from '../core/rng';
+import { CLOUD_GLSL, cloudSetup } from './geo';
 
 const CH = 32;            // cells per chunk side
 const NC = N / CH;        // chunks per side
@@ -44,8 +45,8 @@ function detailTexture(): THREE.Texture {
 const C = (h: number) => new THREE.Color(h);
 const PAL = {
   sand: C(0xf0d998), wetSand: C(0xa89a72), mud: C(0x6b6650), rock: C(0x8f8578), rock2: C(0xa99e8c), snow: C(0xf4f7fb),
-  grass: [C(0x8a9a64), C(0x7cc84a), C(0x6fbf3f), C(0xa9a140)],     // per season: winter, spring, summer, autumn
-  lush: [C(0x748a58), C(0x58b43c), C(0x4fa636), C(0x92923a)],
+  grass: [C(0x8a9a64), C(0x79bd4c), C(0x6cb244), C(0xa9a140)],     // per season: winter, spring, summer, autumn
+  lush: [C(0x748a58), C(0x56a93f), C(0x4c9c39), C(0x92923a)],
   dry: [C(0x9a9670), C(0xb3c260), C(0xc2bf5c), C(0xc4a452)],
   alpine: C(0x748a55), field: C(0x9b8a5a),
 };
@@ -62,10 +63,11 @@ export class TerrainView {
   constructor(public t: Terrain) {
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, map: detailTexture() });
     this.mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, terrainUniforms);
+      Object.assign(sh.uniforms, terrainUniforms); cloudSetup(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform vec3 uCursor;\nuniform float uGrid;\nuniform float uGridR;\nuniform sampler2D uOwned;\nuniform float uPlotTool;\nuniform float uSnowT;\nuniform float uWetT;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform vec3 uCursor;\nuniform float uGrid;\nuniform float uGridR;\nuniform sampler2D uOwned;\nuniform float uPlotTool;\nuniform float uSnowT;\nuniform float uWetT;\nuniform float uTime;\n' + CLOUD_GLSL)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n{ float cs = cloudShade(vWPos); reflectedLight.directDiffuse *= cs; reflectedLight.directSpecular *= cs; }')
         .replace('#include <color_fragment>', `#include <color_fragment>
         if (uSnowT > 0.01) {
           vec3 nW = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
@@ -149,13 +151,13 @@ export class TerrainView {
           float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
           float d = max(vDepth, 0.0);
           vec3 shallow = vec3(0.18, 0.78, 0.78), deep = vec3(0.03, 0.32, 0.55);
-          vec3 col = mix(shallow, deep, smoothstep(0.0, 9.0, d)) * (0.35 + 0.65*uLight);
-          col = mix(col, uSky * (0.4+0.6*uLight), fres * 0.65);
+          vec3 col = mix(shallow, deep, smoothstep(0.0, 9.0, d)) * (0.1 + 0.9*uLight*uLight);
+          col = mix(col, uSky * (0.3+0.7*uLight), fres * 0.65);
           vec3 r = reflect(-normalize(uSun), n);
           float spec = pow(max(dot(r, v), 0.0), 120.0) * uLight;
           col += uSunCol * spec * 1.4;
           float foam = (1.0 - smoothstep(0.0, 0.35, d)) * (0.6 + 0.4*sin(p.x*0.7 + p.y*0.5 + t*2.0));
-          col = mix(col, vec3(0.92), foam * 0.35 * (0.4+0.6*uLight));
+          col = mix(col, vec3(0.92), foam * 0.35 * (0.15+0.85*uLight));
           col = mix(col, vec3(0.86, 0.92, 0.97) * (0.4+0.6*uLight), uFrozen * smoothstep(0.0, 1.0, d) * 0.85);
           float a = mix(0.55, 0.93, smoothstep(0.0, 3.0, d));
           gl_FragColor = vec4(col, a);

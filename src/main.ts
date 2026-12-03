@@ -33,6 +33,8 @@ window.addEventListener('resize', resize); resize();
 
 let last = performance.now();
 function loop(now: number) {
+  // displays above 60 Hz (90/120 Hz phones): render at most ~60 fps – evenly paced, cooler device, steadier frame rate
+  if (now - last < 13) { requestAnimationFrame(loop); return; }
   const dt = (now - last) / 1000; last = now;
   game.frame(dt);
   if (!game.menuMode) hud.tickClock();

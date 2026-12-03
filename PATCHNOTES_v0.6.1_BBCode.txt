@@ -1,0 +1,30 @@
+[size=6][b]MEGACITY v0.6.1 – Grafik-Update[/b][/size]
+[i]03.12.2026[/i]
+
+[size=5][b]Schöner[/b][/size]
+[list]
+[*]Neue Grafik-Pipeline: Die Stadt wird in HDR gerendert – Fensterlichter, Laternen, Sonne und Wasserglitzern leuchten jetzt richtig (Bloom)
+[*]Kinoreife Farbgebung: Kontrast, Farbtöne in Licht und Schatten, Vignette
+[*]Miniatur-Look: Tiefenunschärfe für Vorder- und Hintergrund (ab Grafik „hoch“)
+[*]Wolken am Himmel, die mit dem Wind ziehen – ihre Schatten wandern über Land, Straßen und Gebäude
+[*]Neues Licht: kräftigere Sonne, weniger flaches Umgebungslicht – Schatten und Gebäudeformen kommen deutlich besser raus
+[*]Natürlichere Grastöne im Frühling und Sommer
+[/list]
+
+[size=5][b]Flüssiger[/b][/size]
+[list]
+[*]Deutlich flüssiger, vor allem auf Android: Es wird nur noch gezeichnet, was die Kamera sieht, ferne Bäume sind extrem sparsam und werfen keine Schatten – etwa halb so viele Dreiecke pro Bild
+[*]Android: Höhere Bildschärfe bei „mittel“ (passt sich automatisch an), 90/120-Hz-Displays laufen gleichmäßig mit 60 Bildern pro Sekunde, Schatten günstiger berechnet
+[*]Grafik-Menü erklärt jetzt, was jede Stufe bietet
+[/list]
+
+[size=5][b]Grafikstufen[/b][/size]
+[list]
+[*][b]niedrig:[/b] ohne Schatten und Effekte – für schwache Geräte
+[*][b]mittel:[/b] Schatten, Leuchten bei Nacht, Farbgebung, Wolkenschatten (Standard auf Android)
+[*][b]hoch:[/b] weiche Schatten, starkes Leuchten, Tiefenunschärfe
+[*][b]ultra:[/b] maximale Auflösung, Schattenqualität und Sichtweite
+[/list]
+
+[size=5][b]Hinweis[/b][/size]
+Kommt automatisch per Live-Update – Android- und Windows-App müssen nicht neu installiert werden. [b]Entf[/b] entfernt weiterhin das Objekt unter der Maus.

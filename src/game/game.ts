@@ -140,7 +140,7 @@ export class Game {
     if (!this.tv) return;
     this.sc.adapt(dtReal);
     const dt = Math.min(0.1, dtReal);
-    this.time += dt;
+    this.time += dt; this.sc.time = this.time;
     const c = this.c;
     const gdt = dt * SPEEDS[this.speed];
     if (!this.menuMode && gdt > 0) {
@@ -174,7 +174,7 @@ export class Game {
     this.rv.update(this.terrainVersion);
     timeUniform.value = this.time;
     { const sz = this.sc.renderer.getDrawingBufferSize(_v2); this.ov.pointScale = sz.y / (2 * Math.tan(this.sc.camera.fov * Math.PI / 360)); }
-    this.ov.lodDist = LOD_DIST[this.sc.quality]; this.ov.update(c.season, this.terrainVersion, this.time, dt, this.sc.camera.position);
+    this.ov.lodDist = LOD_DIST[this.sc.quality]; this.ov.update(c.season, this.terrainVersion, this.time, dt, this.sc.camera);
     this.overlay.updateZones(this.terrainVersion);
     this.pv.update(this.time, this.sc.night);
     this.tv2.update(dt, this.time, this.cam.target, this.cam.smoothDist);

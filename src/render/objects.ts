@@ -39,18 +39,28 @@ class Pool {
     if (this.n >= this.cap) this.grow(group);
     this.mesh.setMatrixAt(this.n, m); this.mesh.setColorAt(this.n, col); this.glow.setX(this.n, glow); this.n++;
   }
-  end() { this.mesh.count = this.n; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true; this.glow.needsUpdate = true; }
+  end() {
+    const n = this.n, im = this.mesh.instanceMatrix, ic = this.mesh.instanceColor;
+    this.mesh.count = n; this.mesh.visible = n > 0;
+    // upload only the used part of the buffers
+    im.clearUpdateRanges(); im.addUpdateRange(0, Math.max(1, n) * 16); im.needsUpdate = true;
+    if (ic) { ic.clearUpdateRanges(); ic.addUpdateRange(0, Math.max(1, n) * 3); ic.needsUpdate = true; }
+    this.glow.clearUpdateRanges(); this.glow.addUpdateRange(0, Math.max(1, n)); this.glow.needsUpdate = true;
+  }
 }
 
 /** two pools (near: detailed, far: simple) – instances are redistributed as the camera moves */
 class LodPool {
-  hi: Pool; lo: Pool;
-  constructor(hiGeo: THREE.BufferGeometry, loGeo: THREE.BufferGeometry, mat: THREE.Material, cap: number, group: THREE.Group, shadows = true) {
+  hi: Pool; lo: Pool; far: Pool | null = null;
+  constructor(hiGeo: THREE.BufferGeometry, loGeo: THREE.BufferGeometry, mat: THREE.Material, cap: number, group: THREE.Group, shadows = true, farGeo?: THREE.BufferGeometry) {
     this.hi = new Pool(hiGeo, mat, cap, shadows); this.lo = new Pool(loGeo, mat, cap, shadows);
     group.add(this.hi.mesh, this.lo.mesh);
+    if (farGeo) { this.far = new Pool(farGeo, mat, cap, false); group.add(this.far.mesh); }
   }
 }
-interface Inst { pool: LodPool; m: THREE.Matrix4; col: THREE.Color; glow: number; x: number; z: number }
+/** instance: world position (x, y, z) and bounding radius r for camera culling */
+interface Inst { pool: LodPool; m: THREE.Matrix4; col: THREE.Color; glow: number; x: number; y: number; z: number; r: number }
+const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere();
 export const LOD_DIST: Record<string, number> = { niedrig: 140, mittel: 240, hoch: 380, ultra: 650 };
 
 const TINT_CROPS = [0xa58f6a, 0x86b94e, 0x9bbf3c, 0xe0b84a]; // winter soil, spring, summer, autumn (harvest)
@@ -92,7 +102,7 @@ export class ObjectsView {
   constructor(public c: City, public traffic: Traffic, public citizens: Citizens) {
     // trees: conifer, broadleaf, palm
     const tm = glowMaterial({ roughness: 0.85 }, 0.045);
-    for (let sp = 0; sp < 5; sp++) this.trees.push(new LodPool(treeGeometry(sp, true), treeGeometry(sp, false), tm, 8192, this.group));
+    for (let sp = 0; sp < 5; sp++) this.trees.push(new LodPool(treeGeometry(sp, true), treeGeometry(sp, false), tm, 8192, this.group, true, treeFarGeometry(sp)));
     // vehicles (7 car models + delivery truck) and pedestrians
     for (let m = 0; m < 8; m++) { const p = new Pool(vehicleGeometry(m), this.mat, m === 7 ? 96 : 160); this.carPools.push(p); this.group.add(p.mesh); }
     for (let k = 0; k < 3; k++) { const p = new Pool(personGeometry(k - 1), this.mat, 128); this.walkPools.push(p); this.group.add(p.mesh); }
@@ -111,27 +121,40 @@ export class ObjectsView {
     return p;
   }
 
-  /** distribute building/tree instances between detailed and simple models */
-  private assignLod(cam: THREE.Vector3) {
-    this.lodAt.copy(cam); this.lodTimer = 0;
-    const d2 = this.lodDist * this.lodDist, tree2 = (this.lodDist * 0.55) ** 2;
-    for (const [list, pools, lim] of [[this.bInst, [...this.pools.values()], d2], [this.tInst, this.trees, tree2]] as [Inst[], LodPool[], number][]) {
-      for (const p of pools) { p.hi.begin(); p.lo.begin(); }
+  /** distribute building/tree instances between detailed, simple and (trees) very simple models;
+   *  instances outside the (widened) camera view are skipped entirely */
+  private assignLod(camera: THREE.Camera) {
+    const cam = camera.position;
+    this.lodAt.copy(cam); this.lodQ.copy(camera.quaternion); this.lodTimer = 0;
+    camera.updateMatrixWorld();
+    _frustum.setFromProjectionMatrix(_pm.multiplyMatrices((camera as THREE.PerspectiveCamera).projectionMatrix, camera.matrixWorldInverse));
+    const margin = 30 + Math.max(0, cam.y) * 0.18;
+    const d2 = this.lodDist * this.lodDist, tree2 = (this.lodDist * 0.55) ** 2, far2 = (this.lodDist * 1.7) ** 2;
+    let shown = 0;
+    for (const [list, pools, lim, flim] of [[this.bInst, [...this.pools.values()], d2, Infinity], [this.tInst, this.trees, tree2, far2]] as [Inst[], LodPool[], number, number][]) {
+      for (const p of pools) { p.hi.begin(); p.lo.begin(); p.far?.begin(); }
       for (const it of list) {
-        const dx = it.x - cam.x, dz = it.z - cam.z;
-        (dx * dx + dz * dz < lim ? it.pool.hi : it.pool.lo).add(this.group, it.m, it.col, it.glow);
+        _sph.center.set(it.x, it.y, it.z); _sph.radius = it.r + margin;
+        if (!_frustum.intersectsSphere(_sph)) continue;
+        const dx = it.x - cam.x, dz = it.z - cam.z, dd = dx * dx + dz * dz;
+        const p = dd < lim ? it.pool.hi : dd < flim || !it.pool.far ? it.pool.lo : it.pool.far;
+        p.add(this.group, it.m, it.col, it.glow); shown++;
       }
-      for (const p of pools) { p.hi.end(); p.lo.end(); }
+      for (const p of pools) { p.hi.end(); p.lo.end(); p.far?.end(); }
     }
+    this.shown = shown;
   }
+  private lodQ = new THREE.Quaternion();
+  shown = 0;
 
-  update(season: number, terrainVersion: number, time: number, dt: number, cam: THREE.Vector3) {
+  update(season: number, terrainVersion: number, time: number, dt: number, camera: THREE.Camera) {
+    const cam = camera.position;
     const c = this.c;
     let dirty = false;
     if (this.bVer !== c.buildVersion || this.season !== season || this.tVer !== terrainVersion) { this.rebuildBuildings(season); dirty = true; }
     if (c.t.treesDirty || this.season !== season || this.tVer !== terrainVersion || this.cVer !== c.zonesVersion + c.buildVersion * 1e5) { this.cVer = c.zonesVersion + c.buildVersion * 1e5; this.rebuildTrees(season); c.t.treesDirty = false; dirty = true; }
     this.lodTimer += dt;
-    if (dirty || (this.lodTimer > 0.4 && Math.hypot(cam.x - this.lodAt.x, cam.z - this.lodAt.z) > 25)) this.assignLod(cam);
+    if (dirty || (this.lodTimer > 0.2 && (cam.distanceTo(this.lodAt) > 8 || Math.abs(camera.quaternion.dot(this.lodQ)) < 0.9996))) this.assignLod(camera);
     if (this.pVer !== c.propsVersion || this.tVer !== terrainVersion) this.rebuildProps();
     this.season = season; this.tVer = terrainVersion;
     this.updateCars(time);
@@ -170,7 +193,7 @@ export class ObjectsView {
         if (b.abandoned) { col.setRGB(0.42, 0.4, 0.38); glow = 0; }
         else if (!b.powered) glow = 0;
       }
-      this.bInst.push({ pool: this.pool(key), m: m.clone(), col: col.clone(), glow, x: cx, z: cz });
+      this.bInst.push({ pool: this.pool(key), m: m.clone(), col: col.clone(), glow, x: cx, y: y + top.h / 2, z: cz, r: Math.hypot(b.w, b.d) * CELL * 0.5 + top.h * 0.5 + 4 });
       const a = b.rot * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
       const L = (lx: number, ly: number, lz: number): [number, number, number] => [cx + lx * ca + lz * sa, y + ly, cz - lx * sa + lz * ca];
       for (const sp of spinnersOf(key)) { const [px, py, pz] = L(sp.x, sp.y, sp.z); this.rotorList.push({ kind: sp.kind, x: px, y: py, z: pz, rot: b.seed % 628 / 100, yaw: a, bid: b.id }); }
@@ -314,7 +337,7 @@ export class ObjectsView {
         m.compose(v.set(wx, t.heightAt(wx, wz) - 0.2, wz), q, s.set(sc, sc * (0.9 + hx * 0.25), sc));
         if (sp === 1) col.set(broadCols[hs < 0.5 ? 0 : 1]); else if (sp === 0) col.set(conCol); else col.set(season === 0 ? 0x7f9a5a : 0x5f9a3a);
         col.multiplyScalar(0.85 + hz * 0.3);
-        this.tInst.push({ pool: this.trees[sp], m: m.clone(), col: col.clone(), glow: 0, x: wx, z: wz });
+        this.tInst.push({ pool: this.trees[sp], m: m.clone(), col: col.clone(), glow: 0, x: wx, y: m.elements[13] + 3, z: wz, r: 6 });
       }
     }
     // ground clutter: bushes and rocks on free land
@@ -329,7 +352,7 @@ export class ObjectsView {
       q.setFromAxisAngle(up, r * 90);
       m.compose(v.set(wx, t.heightAt(wx, wz), wz), q, s.set(sc, sc, sc));
       if (sp === 3) col.set(season === 0 ? 0x8a8f6a : season === 3 ? 0xc9a03a : 0x4caf3c); else col.setRGB(1, 1, 1);
-      this.tInst.push({ pool: this.trees[sp], m: m.clone(), col: col.clone(), glow: 0, x: wx, z: wz });
+      this.tInst.push({ pool: this.trees[sp], m: m.clone(), col: col.clone(), glow: 0, x: wx, y: m.elements[13] + 3, z: wz, r: 6 });
     }
   }
 
@@ -529,6 +552,17 @@ export function treeGeometry(sp: number, hi: boolean): THREE.BufferGeometry {
     for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; g.quad([0, 6.4, 0], [Math.cos(a) * 3.6, 5.0, Math.sin(a) * 3.6], [Math.cos(a + 0.35) * 3.3, 5.5, Math.sin(a + 0.35) * 3.3], [0, 6.7, 0], 0xffffff); g.quad([0, 6.7, 0], [Math.cos(a + 0.35) * 3.3, 5.5, Math.sin(a + 0.35) * 3.3], [Math.cos(a) * 3.6, 5.0, Math.sin(a) * 3.6], [0, 6.4, 0], 0xffffff); }
     if (hi) for (let k = 0; k < 3; k++) g.blob(Math.cos(k * 2) * 0.35, 6.0, Math.sin(k * 2) * 0.35, 0.22, 0.4, 0x8b5a2b);
   }
+  return g.build(false);
+}
+
+/** distant trees: a handful of triangles, no trunk, no shadows */
+export function treeFarGeometry(sp: number): THREE.BufferGeometry {
+  const g = new Geo(false);
+  if (sp === 0) g.cyl(0, 0.6, 0, 2.2, 6.4, 0xf4f4f4, 5, 0xf4f4f4, 0);
+  else if (sp === 1) g.diamond(0, 1.2, 0, 2.6, 2.4, 2.2, 0xf0f0f0, 5);
+  else if (sp === 2) { g.cyl(0, 0, 0, 0.25, 6.2, 0x9c7a52, 3, undefined, 0.16); g.diamond(0, 5.9, 0, 3.4, 0.5, 0.6, 0xffffff, 5); }
+  else if (sp === 3) g.diamond(0, 0, 0, 1.3, 0.2, 1.1, 0xffffff, 4);
+  else g.diamond(0, -0.2, 0, 1.3, 0.2, 1.0, 0x9a948a, 4);
   return g.build(false);
 }
 
