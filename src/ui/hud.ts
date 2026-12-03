@@ -4,7 +4,8 @@
 import { Game, Tool, Selection } from '../game/game';
 import { icon } from './icons';
 import { ROADS, ZONE_NAMES, ZONE_COLORS, N, CELL, Zone } from '../config';
-import { SERVICES, SVC, PROPS, MILESTONES, LOANS, SEASONS, ZONE_CAP, UNLOCK_ZONE, UNLOCK_ROAD } from '../city/defs';
+import { SERVICES, SVC, PROPS, MILESTONES, LOANS, SEASONS, ZONE_CAP, UNLOCK_ZONE, UNLOCK_ROAD, POLICIES, EDU_NAMES, CLASS_NAMES, NEED_NAMES } from '../city/defs';
+import { businessName, businessCategory } from '../city/names';
 import { INFO_VIEWS, InfoView } from '../render/overlay';
 import { CAR_MODELS } from '../city/citizens';
 import { SLOTS, SLOT_NAMES, saveGame, loadGame, listSaves, Slot, saveSetting } from '../storage/save';
@@ -20,14 +21,15 @@ const num = (v: number) => Math.round(v).toLocaleString('de-DE');
 const fmtH = (h: number) => `${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 
 type Cat = 'roads' | 'zones' | 'supply' | 'services' | 'parks' | 'terrain' | 'info';
-const CATS: { id: Cat | 'bulldoze'; name: string; icon: string }[] = [
+const CATS: { id: Cat | 'bulldoze' | 'plots'; name: string; icon: string }[] = [
   { id: 'roads', name: 'Straßen', icon: 'road' }, { id: 'zones', name: 'Zonen', icon: 'zone' }, { id: 'supply', name: 'Versorgung', icon: 'power' },
   { id: 'services', name: 'Dienste', icon: 'service' }, { id: 'parks', name: 'Parks & Deko', icon: 'park' }, { id: 'terrain', name: 'Landschaft', icon: 'terrain' },
-  { id: 'bulldoze', name: 'Abriss', icon: 'bulldoze' }, { id: 'info', name: 'Info-Ansichten', icon: 'layers' },
+  { id: 'bulldoze', name: 'Abriss', icon: 'bulldoze' }, { id: 'plots', name: 'Grundstücke', icon: 'plot' }, { id: 'info', name: 'Info-Ansichten', icon: 'layers' },
 ];
-const SVC_ICON: Record<string, string> = { wind: 'wind', solar: 'sun', gas: 'factoryGas', pump: 'pump', tower: 'tower', police: 'service', fire: 'flame', clinic: 'cross', school: 'book', park: 'park', plaza: 'tree', sport: 'ball' };
+const SVC_ICON: Record<string, string> = { wind: 'wind', solar: 'sun', gas: 'factoryGas', pump: 'pump', tower: 'tower', police: 'service', fire: 'flame', clinic: 'cross', school: 'book', park: 'park', plaza: 'tree', sport: 'ball', coal: 'coal', waterworks: 'drop', sewage: 'sewage', landfill: 'trash', recycling: 'recycle', incinerator: 'flame', hospital: 'hospital', highschool: 'book', university: 'grad', pool: 'pool', island: 'roundabout' };
 const PROP_ICON: Record<string, string> = { tree: 'tree', bench: 'bench', lamp: 'lamp', flowers: 'flower', fountain: 'fountain', statue: 'statue', hedge: 'hedge' };
-const ZONE_ICON = ['erase', 'home', 'shop', 'factory', 'office', 'farm'];
+const ZONE_ICON = ['erase', 'home', 'shop', 'factory', 'office', 'farm', 'ferris'];
+const ROAD_ICON: Record<number, string> = { 1: 'road', 2: 'road', 3: 'road', 4: 'walk', 5: 'tunnel', 6: 'bike', 7: 'walk' };
 
 export class Hud {
   root: HTMLElement;
@@ -45,14 +47,16 @@ export class Hud {
         <button class="stat" data-p="budget" title="Budget">${icon('money')}<div><span id="s-money">0 €</span><small id="s-flow">±0 €/Monat</small></div></button>
         <button class="stat" data-p="stats" title="Statistik">${icon('people')}<div><span id="s-pop">0</span><small>Einwohner</small></div></button>
         <button class="stat" data-p="stats" title="Zufriedenheit">${icon('smile')}<div><span id="s-happy">50 %</span><small>Zufriedenheit</small></div></button>
-        <div class="demand" title="Nachfrage: Wohnen, Gewerbe, Industrie, Büro">
-          ${[1, 2, 3, 4].map((z) => `<div class="dbar"><i id="d${z}" style="--c:#${ZONE_COLORS[z].toString(16).padStart(6, '0')}"></i><em>${'RGIB'[z - 1]}</em></div>`).join('')}
+        <div class="demand" title="Nachfrage: Wohnen, Gewerbe, Industrie, Büro, Freizeit">
+          ${[1, 2, 3, 4, 6].map((z) => `<div class="dbar"><i id="d${z}" style="--c:#${ZONE_COLORS[z].toString(16).padStart(6, '0')}"></i><em>${'RGIBLF'[z - 1]}</em></div>`).join('')}
         </div>
         <div class="date"><span id="s-date">1. Januar 2027</span><small id="s-time">08:00 · Winter</small></div>
         <div class="speeds">
           <button data-sp="0">${icon('pause', 18)}</button><button data-sp="1">1×</button><button data-sp="2">2×</button><button data-sp="3">3×</button>
         </div>
         <div class="tright">
+          <button class="ib" id="undo" title="Rückgängig (Strg+Z)">${icon('undo')}</button>
+          <button class="ib" data-p="policies" title="Verordnungen">${icon('policy')}</button>
           <button class="ib" data-p="notices" title="Meldungen">${icon('bell')}<i class="badge" id="nbadge"></i></button>
           <button class="ib" data-p="milestones" title="Meilensteine">${icon('trophy')}</button>
           <button class="ib" data-p="menu" title="Menü">${icon('menu')}</button>
@@ -89,7 +93,8 @@ export class Hud {
     r.querySelectorAll<HTMLButtonElement>('[data-sp]').forEach((b) => b.onclick = () => { g.setSpeed(+b.dataset.sp!); this.refresh(); });
     r.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) => b.onclick = () => this.openPanel(this.panel === b.dataset.p ? '' : b.dataset.p!));
     r.querySelectorAll<HTMLButtonElement>('[data-cat]').forEach((b) => b.onclick = () => {
-      const c = b.dataset.cat as Cat | 'bulldoze';
+      const c = b.dataset.cat as Cat | 'bulldoze' | 'plots';
+      if (c === 'plots') { this.cat = ''; if (g.c.sandbox) { this.toast('Sandbox: alle Grundstücke gehören dir bereits', 'info'); return; } g.setTool(g.tool.kind === 'plots' ? { kind: 'inspect' } : { kind: 'plots' }); this.renderTray(); return; }
       if (c === 'bulldoze') { this.cat = ''; g.setTool(g.tool.kind === 'bulldoze' ? { kind: 'inspect' } : { kind: 'bulldoze' }); this.renderTray(); return; }
       this.cat = this.cat === c ? '' : c;
       if (!this.cat) { g.setTool({ kind: 'inspect' }); g.setInfo(''); }
@@ -104,6 +109,7 @@ export class Hud {
       else g.cam.preset(k as 'vogel');
     });
     $('#ph-exit', r).onclick = () => this.photo(false);
+    $('#undo', r).onclick = () => { g.undo(); audio.sfx('click'); this.renderTray(); };
     $<HTMLInputElement>('#ph-tod', r).oninput = (e) => { g.c.tod = +(e.target as HTMLInputElement).value; };
     $<HTMLInputElement>('#ph-orbit', r).oninput = (e) => { g.cam.orbit = +(e.target as HTMLInputElement).value; };
     $('#ph-shot', r).onclick = () => {
@@ -115,6 +121,7 @@ export class Hud {
     };
     window.addEventListener('keydown', (e) => {
       if (g.menuMode || (e.target as HTMLElement).tagName === 'INPUT') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { g.undo(); e.preventDefault(); return; }
       if (e.key === ' ') { g.togglePause(); this.refresh(); e.preventDefault(); }
       else if (e.key === '1' || e.key === '2' || e.key === '3') { g.setSpeed(+e.key); this.refresh(); }
       else if (e.key === 'Escape') { if (g.photo) this.photo(false); else if (this.panel) this.openPanel(''); else { this.cat = ''; g.setTool({ kind: 'inspect' }); g.setInfo(''); this.renderTray(); } }
@@ -127,17 +134,22 @@ export class Hud {
   // ------------------------------------------------------------------ tool tray
   renderTray() {
     const g = this.g, c = g.c, tray = $('#tray', this.root);
-    this.root.querySelectorAll<HTMLElement>('[data-cat]').forEach((b) => b.classList.toggle('on', b.dataset.cat === this.cat || (b.dataset.cat === 'bulldoze' && g.tool.kind === 'bulldoze')));
+    this.root.querySelectorAll<HTMLElement>('[data-cat]').forEach((b) => b.classList.toggle('on', b.dataset.cat === this.cat || (b.dataset.cat === 'bulldoze' && g.tool.kind === 'bulldoze') || (b.dataset.cat === 'plots' && g.tool.kind === 'plots')));
     const card = (key: string, ic: string, name: string, sub: string, active: boolean, locked = '', color = '') =>
       `<button class="card ${active ? 'on' : ''} ${locked ? 'locked' : ''}" data-k="${key}" ${locked ? `data-lock="${locked}"` : ''} ${color ? `style="--zc:${color}"` : ''}>${locked ? icon('lock', 22) : icon(ic, 24)}<b>${name}</b><small>${locked || sub}</small></button>`;
     const t = g.tool;
     let html = '';
     if (g.tool.kind === 'bulldoze' && !this.cat) html = `<div class="trow"><div class="tinfo">${icon('bulldoze')} <b>Abriss</b> – tippe oder ziehe über Straßen, Gebäude, Deko und Bäume. 50 % der Baukosten zurück.</div></div>`;
-    else if (this.cat === 'roads') html = `<div class="trow">${[1, 2, 3, 4].map((r) => card('r' + r, r === 4 ? 'street' : 'road', ROADS[r].name, `${ROADS[r].cost} €/Feld`, t.kind === 'road' && t.road === r, c.roadUnlocked(r) ? '' : `ab ${UNLOCK_ROAD[r]} Einw.`)).join('')}</div>`;
-    else if (this.cat === 'zones') html = `<div class="trow">${[1, 2, 3, 4, 5, 0].map((z) => card('z' + z, ZONE_ICON[z], z ? ZONE_NAMES[z] : 'Entfernen', z ? `Nachfrage ${c.st.demand[z]}` : 'Zonen löschen', t.kind === 'zone' && t.zone === z, z && !c.zoneUnlocked(z) ? `ab ${UNLOCK_ZONE[z]} Einw.` : '', z ? '#' + ZONE_COLORS[z].toString(16).padStart(6, '0') : '')).join('')}</div>`;
+    else if (g.tool.kind === 'plots' && !this.cat) {
+      const next = c.nextPlotPrice();
+      html = `<div class="trow"><div class="tinfo">${icon('plot')} <b>Grundstücke</b> – tippe auf ein schraffiertes Nachbar-Grundstück, um es für ${eur(next)} zu kaufen. Eigene Grundstücke (unbebaut) kannst du für 50 % zurückverkaufen. Du besitzt ${c.ownedCount()} von ${c.owned.length}.</div></div>`;
+    }
+    else if (this.cat === 'roads') html = `<div class="trow">${[1, 2, 3, 5, 4, 6, 7].map((r) => card('r' + r, ROAD_ICON[r], ROADS[r].name, `${c.price(ROADS[r].cost)} €/Feld`, t.kind === 'road' && t.road === r, c.roadUnlocked(r) ? '' : `ab ${UNLOCK_ROAD[r]} Einw.`)).join('')}
+        <span class="sep"></span>${card('rr', 'roundabout', 'Kreisverkehr', 'auf Kreuzung tippen', t.kind === 'roundabout')}</div>`;
+    else if (this.cat === 'zones') html = `<div class="trow">${[1, 2, 3, 4, 5, 6, 0].map((z) => card('z' + z, ZONE_ICON[z], z ? ZONE_NAMES[z] : 'Entfernen', z ? `Nachfrage ${c.st.demand[z]}` : 'Zonen löschen', t.kind === 'zone' && t.zone === z, z && !c.zoneUnlocked(z) ? `ab ${UNLOCK_ZONE[z]} Einw.` : '', z ? '#' + ZONE_COLORS[z].toString(16).padStart(6, '0') : '')).join('')}</div>`;
     else if (this.cat === 'supply' || this.cat === 'services') {
       const cat = this.cat === 'supply' ? 'versorgung' : 'dienste';
-      html = `<div class="trow">${SERVICES.filter((s) => s.cat === cat).map((s) => card('s' + s.id, SVC_ICON[s.id], s.name, eur(s.cost), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}</div>`;
+      html = `<div class="trow">${SERVICES.filter((s) => s.cat === cat).map((s) => card('s' + s.id, SVC_ICON[s.id], s.name, eur(c.price(s.cost)), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}</div>`;
     } else if (this.cat === 'parks') {
       html = `<div class="trow">${SERVICES.filter((s) => s.cat === 'parks').map((s) => card('s' + s.id, SVC_ICON[s.id], s.name, eur(s.cost), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}
         <span class="sep"></span>${PROPS.map((p) => card('p' + p.id, PROP_ICON[p.id], p.name, eur(p.cost), t.kind === 'prop' && t.id === p.id)).join('')}</div>`;
@@ -150,7 +162,8 @@ export class Hud {
       html = `<div class="trow">${INFO_VIEWS.map((v) => `<button class="chip ${g.info === v.id ? 'on' : ''}" data-info="${v.id}">${v.name}</button>`).join('')}</div>`;
     }
     if ((t.kind === 'svc' || t.kind === 'prop') && html) html += `<div class="trow small"><button class="chip" id="rotbtn">${icon('rotate', 16)} Drehen (R)</button><span class="muted">${t.kind === 'svc' ? SVC[t.id].desc : PROPS.find((p) => p.id === t.id)!.desc}</span></div>`;
-    if (t.kind === 'road') html += `<div class="trow small"><span class="muted">${ROADS[t.road].desc}. Ziehen: Start → Ende. Über Wasser entstehen Brücken.</span></div>`;
+    if (t.kind === 'road') html += `<div class="trow small"><span class="muted">${ROADS[t.road].desc}. ${t.road === 5 ? 'Gerade von Hang zu Hang ziehen (mind. 3 Felder).' : 'Ziehen: Start → Ende. Über Wasser entstehen Brücken.'}</span></div>`;
+    if (t.kind === 'roundabout') html += `<div class="trow small"><span class="muted">Tippe auf eine Kreuzung: Es entsteht ein Kreisverkehr mit grüner Mittelinsel – weniger Stau an großen Kreuzungen.</span></div>`;
     if (t.kind === 'zone') html += `<div class="trow small"><span class="muted">${t.zone ? 'Rechteck aufziehen – Zonen bis 4 Felder neben Straßen. Gebäude wachsen bei Nachfrage.' : 'Rechteck aufziehen, um Zonen und ihre Gebäude zu entfernen.'}</span></div>`;
     tray.innerHTML = html;
     tray.classList.toggle('open', !!html);
@@ -159,7 +172,8 @@ export class Hud {
       if (b.dataset.lock) { this.toast(`Gesperrt – ${b.dataset.lock.replace('ab', 'wird ab')} freigeschaltet`, 'info'); return; }
       const k = b.dataset.k!;
       let tool: Tool = { kind: 'inspect' };
-      if (k[0] === 'r') tool = { kind: 'road', road: +k.slice(1) };
+      if (k === 'rr') tool = { kind: 'roundabout', road: 1 };
+      else if (k[0] === 'r') tool = { kind: 'road', road: +k.slice(1) };
       else if (k[0] === 'z') tool = { kind: 'zone', zone: +k.slice(1) };
       else if (k[0] === 's') tool = { kind: 'svc', id: k.slice(1), rot: 0 };
       else if (k[0] === 'p') tool = { kind: 'prop', id: k.slice(1), rot: 0 };
@@ -181,19 +195,19 @@ export class Hud {
   // ------------------------------------------------------------------ top bar refresh (every sim day)
   refresh() {
     const g = this.g, c = g.c, st = c.st;
-    $('#s-money', this.root).textContent = c.sandbox ? '∞ Sandbox' : eur(c.money);
+    if (c.sandbox) $('#s-money', this.root).textContent = '∞ Sandbox'; else tween($('#s-money', this.root), c.money, eur);
     $('#s-money', this.root).classList.toggle('neg', !c.sandbox && c.money < 0);
     const flow = st.incomeM - st.expenseM;
     $('#s-flow', this.root).textContent = `${flow >= 0 ? '+' : ''}${eur(flow)}/Monat`;
     $('#s-flow', this.root).className = flow >= 0 ? 'pos' : 'neg';
-    $('#s-pop', this.root).textContent = num(st.pop);
+    tween($('#s-pop', this.root), st.pop, num);
     $('#s-happy', this.root).textContent = st.happy + ' %';
     $('#s-date', this.root).textContent = c.dateString();
-    for (let z = 1; z <= 4; z++) { const v = st.demand[z]; const e = $('#d' + z, this.root); e.style.height = Math.abs(v) / 2 + '%'; e.classList.toggle('neg', v < 0); }
+    for (const z of [1, 2, 3, 4, 6]) { const v = st.demand[z]; const e = $('#d' + z, this.root); e.style.height = Math.abs(v) / 2 + '%'; e.classList.toggle('neg', v < 0); }
     this.root.querySelectorAll<HTMLElement>('[data-sp]').forEach((b) => b.classList.toggle('on', +b.dataset.sp! === g.speed));
     // notices → toasts
     const fresh = c.notices.filter((n) => n.id > this.lastNotice);
-    for (const n of fresh.slice(-3)) { this.toast(n.text, n.kind); if (n.text.startsWith('Meilenstein')) audio.sfx('chime'); }
+    for (const n of fresh.slice(-3)) { this.toast(n.text, n.kind); if (n.text.startsWith('Meilenstein')) { audio.sfx('chime'); this.g.ov.fireworks(this.g.cam.target.x, this.g.cam.target.z, 8); } }
     if (c.notices.length) this.lastNotice = c.notices[c.notices.length - 1].id;
     const badge = $('#nbadge', this.root); badge.textContent = c.notices.filter((n) => c.day - n.day < 30).length ? '•' : '';
     if (this.panel && this.panel !== 'menu' && this.panel !== 'saves') this.renderPanel();
@@ -237,6 +251,7 @@ export class Hud {
     else if (p === 'milestones') body = head('Meilensteine', 'trophy') + this.milestonesHtml();
     else if (p === 'notices') body = head('Meldungen', 'bell') + this.noticesHtml();
     else if (p === 'menu') body = head('Menü', 'menu') + this.menuHtml();
+    else if (p === 'policies') body = head('Verordnungen', 'policy') + this.policiesHtml();
     else if (p === 'saves') body = head('Speichern', 'save') + `<div id="slots">Lade …</div>`;
     else if (p === 'wishes') body = head('Fan-Wünsche & Roadmap', 'heart') + wishesHtml();
     // keep slider focus while dragging
@@ -257,9 +272,10 @@ export class Hud {
       const b = s.b, i = b.z * N + b.x;
       if (b.kind === 'svc') {
         const d = SVC[b.svc];
-        const eff = d.effect === 'power' ? `Liefert ${d.amount} MW Strom` : d.effect === 'water' ? `Liefert ${d.amount} m³ Wasser/Tag` : `Wirkt im Umkreis von ${d.radius * CELL} m`;
-        return `<header>${icon(SVC_ICON[b.svc])}<h2>${d.name}</h2>${close}</header>
-          <p class="muted">${d.desc}</p>
+        const eff = d.effect === 'power' ? `Liefert ${d.amount} MW Strom` : d.effect === 'water' ? `Liefert ${d.amount} m³ Wasser/Tag` : d.effect === 'sewage' ? `Reinigt ${d.amount} m³ Abwasser/Tag` : d.effect === 'garbage' ? `${d.amount} t Müll/Tag${d.power ? ` · ${d.power} MW Strom` : ''}` : `Wirkt im Umkreis von ${d.radius * CELL} m`;
+        return `<header>${icon(SVC_ICON[b.svc])}<h2>${businessName(b, c.name)}</h2>${close}</header>
+          <p class="muted">${d.name !== businessName(b, c.name) ? `<b>${d.name}</b> · ` : ''}${d.desc}</p>
+          ${b.svc === 'landfill' ? `<div class="meter"><span>Füllstand</span><div><i style="width:${Math.min(100, (b.fill || 0) / (d.storage || 1) * 100)}%"></i></div><b>${Math.round((b.fill || 0) / (d.storage || 1) * 100)} %</b></div>` : ''}
           <div class="kv"><span>Wirkung</span><b>${eff}</b></div>
           <div class="kv"><span>Unterhalt</span><b>${eur(d.upkeep * c.serviceBudget / 100)}/Monat</b></div>
           <div class="kv"><span>Arbeitsplätze</span><b>${d.jobs}</b></div>
@@ -269,14 +285,19 @@ export class Hud {
       const cap = ZONE_CAP[b.type][b.level];
       const res = b.type === Zone.Res;
       const why = b.why.map(([k, v]) => `<div class="why"><span>${k}</span><i style="--w:${Math.min(100, Math.abs(v) * 2)}%" class="${v < 0 ? 'neg' : ''}"></i><b>${v > 0 ? '+' : ''}${v}</b></div>`).join('');
-      const name = b.type === Zone.Farm ? (b.variant === 1 ? 'Bauernhof' : 'Feld') : `${ZONE_NAMES[b.type]} · Stufe ${b.level}`;
+      const name = b.type === Zone.Farm ? (b.variant === 1 ? businessName(b, c.name) : 'Feld') : businessName(b, c.name);
+      const needs = res && b.needs ? `<h3>Bedürfnisse der Bewohner</h3>${b.needs.map((v, k) => `<div class="meter"><span>${NEED_NAMES[k]}</span><div><i style="width:${v}%" class="${v < 35 ? 'neg' : v < 60 ? 'warn' : ''}"></i></div><b>${v}</b></div>`).join('')}
+        <div class="kv"><span>Bildung</span><b>${EDU_NAMES[b.edu ?? 0]}</b></div><div class="kv"><span>Einkommen</span><b>${CLASS_NAMES[b.wealth ?? 0]}</b></div>` : '';
       return `<header>${icon(ZONE_ICON[b.type])}<h2>${name}</h2>${close}</header>
+        <p class="muted small">${b.type === Zone.Res ? 'Wohngebäude' : businessCategory(b)} · ${ZONE_NAMES[b.type]} · Stufe ${b.level}</p>
         ${b.abandoned ? `<div class="alert bad">Verlassen – wird in ${Math.max(0, 40 - b.abandonDays)} Tagen abgerissen, falls sich nichts bessert</div>` : ''}
         <div class="kv"><span>${res ? 'Bewohner' : 'Arbeitsplätze'}</span><b>${b.occ} / ${cap}</b></div>
         <div class="kv"><span>Strom</span><b class="${b.powered ? 'pos' : 'neg'}">${b.powered ? 'versorgt' : 'fehlt'}</b></div>
         <div class="kv"><span>Wasser</span><b class="${b.watered ? 'pos' : 'neg'}">${b.watered ? 'versorgt' : 'fehlt'}</b></div>
         <div class="kv"><span>Grundstückswert</span><b>${Math.round(f.land[i])}</b></div>
         <div class="kv"><span>Zufriedenheit</span><b>${Math.round(b.happy)} %</b></div>
+        <div class="kv"><span>Müll / Abwasser</span><b class="${b.garbage && b.garbage > 0.5 ? 'neg' : 'pos'}">${b.garbage && b.garbage > 0.5 ? 'Müll wird nicht abgeholt' : 'abgeholt'} · ${b.sewered === false ? 'ungeklärt' : 'geklärt'}</b></div>
+        ${needs}
         <h3>Warum? – alle Einflüsse</h3>${why || '<p class="muted">Wird am nächsten Tag berechnet.</p>'}
         ${b.level < 3 && b.type !== Zone.Farm ? `<p class="muted small">Nächste Stufe: Zufriedenheit ≥ ${[0, 55, 68][b.level]} %, Grundstückswert ≥ ${[0, 30, 52][b.level]}, Strom + Wasser${b.level === 2 ? ', Feuerwehr' + (res ? ' und Schule' : '') + ' in der Nähe' : ''}.</p>` : ''}
         <button class="btn danger" id="demolish">${icon('bulldoze', 16)} Abreißen</button>`;
@@ -285,7 +306,7 @@ export class Hud {
       const ci = g.citizens.list.get(s.id);
       if (!ci) return `<header>${icon('people')}<h2>Bürger</h2>${close}</header><p class="muted">Ist weggezogen.</p>`;
       const home = c.buildings[ci.home], work = ci.work >= 0 ? c.buildings[ci.work] : null;
-      const bname = (b: typeof home) => !b ? '–' : b.kind === 'svc' ? SVC[b.svc].name : `${ZONE_NAMES[b.type]} · Stufe ${b.level}`;
+      const bname = (b: typeof home) => !b ? '–' : businessName(b, c.name);
       const kinds = { worker: 'Berufstätig', student: 'Schüler:in / Student:in', senior: 'Rentner:in', kid: 'Kind' };
       const veh = ci.car >= 0 ? CAR_MODELS[ci.car] : 'kein Auto (zu Fuß)';
       const happy = home ? Math.round(home.happy) : 50;
@@ -295,7 +316,7 @@ export class Hud {
         <div class="kv"><span>Lebensphase</span><b>${kinds[ci.kind]}</b></div>
         <div class="kv"><span>Beruf</span><b>${ci.job}</b></div>
         <div class="kv"><span>Wohnt in</span><b>${bname(home)}</b></div>
-        <div class="kv"><span>Arbeitet in</span><b>${work ? bname(work) : ci.kind === 'worker' ? 'sucht Arbeit' : '–'}</b></div>
+        <div class="kv"><span>Arbeitet bei</span><b>${work ? bname(work) : ci.kind === 'worker' ? 'sucht Arbeit' : '–'}</b></div>
         <div class="kv"><span>Fahrzeug</span><b>${veh}</b></div>
         ${ci.kind === 'worker' ? `<div class="kv"><span>Arbeitszeit</span><b>${fmtH(ci.leave)} – ${fmtH(ci.back)} Uhr</b></div>` : ''}
         <div class="kv"><span>Zufriedenheit</span><b>${happy} %</b></div>
@@ -318,18 +339,26 @@ export class Hud {
       <div class="kv"><span>Grundstückswert</span><b>${Math.round(f.land[i])}</b></div>
       <div class="kv"><span>Zone</span><b>${ZONE_NAMES[c.zone[i]] || '–'}</b></div>
       <div class="kv"><span>Bäume</span><b>${t.trees[i]}</b></div>
+      <div class="kv"><span>Grundstück</span><b>${c.ownedCell(s.x, s.z) ? 'gehört der Stadt' : `nicht gekauft (${eur(c.nextPlotPrice())})`}</b></div>
       ${c.acc[i] > 4 && !t.isWater(s.x, s.z) ? '<p class="muted small">Zu weit von einer Straße entfernt, um Zonen auszuweisen.</p>' : ''}`;
   }
 
   private budgetHtml(): string {
     const c = this.g.c, st = c.st, ib = st.incomeBy, eb = st.expenseBy;
     const row = (k: string, v: number, neg = false) => `<div class="kv"><span>${k}</span><b class="${neg ? 'neg' : 'pos'}">${neg ? '−' : '+'}${eur(v)}</b></div>`;
-    const taxes = [1, 2, 3, 4, 5].map((z) => `<div class="slider"><span>${ZONE_NAMES[z]}</span><input type="range" min="1" max="29" value="${c.taxes[z]}" data-tax="${z}"><b>${c.taxes[z]} %</b></div>`).join('');
+    const taxes = [1, 2, 3, 4, 5, 6].map((z) => `<div class="slider"><span>${ZONE_NAMES[z]}</span><input type="range" min="1" max="29" value="${c.taxes[z]}" data-tax="${z}"><b>${c.taxes[z]} %</b></div>`).join('');
     const loans = c.loans.map((l, i) => `<div class="loan"><span>${eur(l.amount)} · ${(l.rate * 100).toFixed(0)} % · noch ${l.left} Monate · ${eur(l.payment)}/Monat</span><button class="chip" data-repay="${i}">Tilgen (${eur(this.g.sim.remaining(l))})</button></div>`).join('');
     return `${c.sandbox ? '<div class="alert">Sandbox: unbegrenztes Geld – die Zahlen zeigen, wie sich deine Stadt rechnen würde.</div>' : ''}
-      <h3>Einnahmen pro Monat</h3>${row('Wohnen', ib.res)}${row('Gewerbe', ib.com)}${row('Industrie', ib.ind)}${row('Büro', ib.office)}${row('Landwirtschaft', ib.farm)}
-      <h3>Ausgaben pro Monat</h3>${row('Straßen', eb.roads, true)}${row('Dienste & Versorgung', eb.services, true)}${row('Kredite', eb.loans, true)}
+      <h3>Einnahmen pro Monat</h3>${row('Wohnen', ib.res)}${row('Gewerbe', ib.com)}${row('Industrie', ib.ind)}${row('Büro', ib.office)}${row('Landwirtschaft', ib.farm)}${row('Freizeit', st.incomeLeisure)}${row(`Tourismus (${num(st.tourists)} Gäste)`, st.tourismIncome)}
+      <h3>Ausgaben pro Monat</h3>${row('Straßen', eb.roads, true)}${row('Dienste & Versorgung', eb.services - st.policyCost, true)}${st.policyCost ? row('Verordnungen', st.policyCost, true) : ''}${row('Kredite', eb.loans, true)}
       <div class="kv total"><span>Saldo</span><b class="${st.incomeM - st.expenseM >= 0 ? 'pos' : 'neg'}">${eur(st.incomeM - st.expenseM)}</b></div>
+      <h3>Wirtschaftslage</h3>
+      <div class="alert ${c.phase === 'crisis' ? 'bad' : c.phase === 'boom' ? 'good' : ''}">${c.phase === 'boom' ? 'Aufschwung! Mehr Nachfrage und Einnahmen.' : c.phase === 'crisis' ? 'Wirtschaftskrise – weniger Einnahmen und Touristen.' : 'Stabile Konjunktur.'}</div>
+      <div class="grid2">
+        <div class="tile"><small>Inflation</small><b>${(c.inflation * 100).toFixed(1)} %</b></div><div class="tile"><small>Preisindex</small><b>${(c.priceIndex * 100).toFixed(0)}</b></div>
+        <div class="tile"><small>Lohnniveau</small><b>${eur(st.wage)}</b></div><div class="tile"><small>Bodenpreis</small><b>${eur(st.landPrice)}/m²</b></div>
+        <div class="tile"><small>Immobilienmarkt</small><b>${Math.round(st.realEstate)}</b></div><div class="tile"><small>Touristen</small><b>${num(st.tourists)}</b></div>
+      </div>
       <h3>Steuern</h3>${taxes}<p class="muted small">Über 9 % sinken Nachfrage und Zufriedenheit, darunter steigen sie.</p>
       <h3>Budget der Dienste</h3><div class="slider"><span>Finanzierung</span><input type="range" min="50" max="150" step="5" value="${c.serviceBudget}" id="svcbud"><b>${c.serviceBudget} %</b></div>
       <p class="muted small">Mehr Budget = größere Reichweite und mehr Leistung, aber höhere Kosten.</p>
@@ -337,6 +366,12 @@ export class Hud {
       ${c.sandbox ? '' : `<div class="trow wrap">${LOANS.map((l, i) => `<button class="chip" data-loan="${i}" ${c.loans.length >= 3 ? 'disabled' : ''}>${eur(l.amount)} · ${(l.rate * 100).toFixed(0)} % · ${l.months / 12} J.</button>`).join('')}</div>`}`;
   }
 
+  private policiesHtml(): string {
+    const c = this.g.c, pop = c.st.pop;
+    return `<p class="muted small">Verordnungen gelten für die ganze Stadt. Kosten werden monatlich abgebucht und wachsen mit der Einwohnerzahl.</p>` +
+      POLICIES.map((p) => { const on = c.policy(p.id), cost = Math.round((p.costPerRes * pop + p.costFlat) * c.priceIndex);
+        return `<button class="policy ${on ? 'on' : ''}" data-pol="${p.id}"><i>${on ? icon('check', 16) : ''}</i><div><b>${p.name}</b><small>${p.desc}</small></div><em>${cost ? eur(cost) + '/Monat' : 'kostenlos'}</em></button>`; }).join('');
+  }
   private statsHtml(): string {
     const c = this.g.c, st = c.st;
     const bar = (label: string, use: number, cap: number, unit: string) => {
@@ -349,7 +384,11 @@ export class Hud {
         <div class="tile"><small>Arbeitslosigkeit</small><b>${(st.unemployment * 100).toFixed(1)} %</b></div><div class="tile"><small>Zufriedenheit</small><b>${st.happy} %</b></div>
         <div class="tile"><small>Verkehrsfluss</small><b>${st.trafficFlow} %</b></div><div class="tile"><small>Fahrzeuge</small><b>${st.cars}</b></div>
       </div>
-      <h3>Versorgung</h3>${bar('Strom', st.powerUse, st.powerCap, 'MW')}${bar('Wasser', st.waterUse, st.waterCap, 'm³')}
+      <h3>Versorgung</h3>${bar('Strom', st.powerUse, st.powerCap, 'MW')}${bar('Wasser', st.waterUse, st.waterCap, 'm³')}${bar('Abwasser', st.sewage, st.sewageCap, 'm³')}${bar('Müllabfuhr', st.garbageProd, st.garbageCap, 't')}${st.landfillCap ? bar('Deponie', st.landfillFill, st.landfillCap, 't') : ''}${bar('Krankenhaus', st.pop, st.healthCap, 'Pat.')}
+      ${st.garbageUncollected > 0 ? `<div class="alert bad">${num(st.garbageUncollected)} t Müll liegen herum – baue Deponie, Recyclinghof oder Müllverbrennung.</div>` : ''}
+      <h3>Bedürfnisse (Durchschnitt)</h3>${NEED_NAMES.map((n, k) => `<div class="meter"><span>${n}</span><div><i style="width:${st.needs[k]}%" class="${st.needs[k] < 35 ? 'neg' : st.needs[k] < 60 ? 'warn' : ''}"></i></div><b>${st.needs[k]}</b></div>`).join('')}
+      <h3>Bildung</h3>${EDU_NAMES.map((n, k) => `<div class="kv"><span>${n}</span><b>${num(st.edu[k])}</b></div>`).join('')}
+      <h3>Einkommensschichten</h3>${CLASS_NAMES.map((n, k) => `<div class="kv"><span>${n}</span><b>${num(st.classes[k])}</b></div>`).join('')}
       <h3>Altersgruppen</h3><div class="kv"><span>Kinder</span><b>${num(kids)}</b></div><div class="kv"><span>Schüler & Studierende</span><b>${num(students)}</b></div><div class="kv"><span>Erwerbstätige</span><b>${num(st.workers)}</b></div><div class="kv"><span>Senioren</span><b>${num(seniors)}</b></div>
       <h3>Verlauf</h3><canvas id="chart" width="560" height="220"></canvas><div class="legend"><i style="--c:#38bdf8"></i>Einwohner <i style="--c:#fbbf24"></i>Geld <i style="--c:#4ade80"></i>Zufriedenheit</div>`;
   }
@@ -394,7 +433,7 @@ export class Hud {
       ${platform.app ? `<button class="btn" data-m="update">${icon('update', 16)} Nach Updates suchen</button>` : ''}
       <button class="btn" data-m="main">${icon('home', 16)} Hauptmenü (speichert automatisch)</button>
       ${platform.desktop ? `<button class="btn" data-m="launcher">${icon('close', 16)} Zum Launcher (speichert automatisch)</button>` : ''}
-      <p class="muted small">Version ${GAME_VERSION} · Steuerung: WASD/Pfeile bewegen, Q/E drehen, R/F neigen, Mausrad zoomen, Leertaste Pause, 1–3 Tempo, B Abriss, Entf löscht das Objekt unter der Maus, Esc Abbrechen. F11 Vollbild. Touch: 1 Finger ziehen/bauen, 2 Finger schieben/zoomen/drehen, 3 Finger neigen.</p>
+      <p class="muted small">Version ${GAME_VERSION} · Steuerung: WASD/Pfeile bewegen, Q/E drehen, R/F neigen, Mausrad zoomen, Leertaste Pause, 1–3 Tempo, B Abriss, Entf entfernt das Objekt unter der Maus, Strg+Z rückgängig, Esc Abbrechen. F11 Vollbild. Touch: 1 Finger ziehen/bauen, 2 Finger schieben/zoomen/drehen, 3 Finger neigen.</p>
     </div>`;
   }
 
@@ -403,6 +442,7 @@ export class Hud {
     el.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((i) => i.oninput = () => { c.taxes[+i.dataset.tax!] = +i.value; i.nextElementSibling!.textContent = i.value + ' %'; });
     el.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((i) => i.onchange = () => this.renderPanel());
     const sb = $<HTMLInputElement>('#svcbud', el); if (sb) { sb.oninput = () => { c.serviceBudget = +sb.value; sb.nextElementSibling!.textContent = sb.value + ' %'; }; sb.onchange = () => { g.sim.updateFields(true); this.renderPanel(); }; }
+    el.querySelectorAll<HTMLButtonElement>('[data-pol]').forEach((b) => b.onclick = () => { const id = b.dataset.pol!; c.policies[id] = !c.policy(id); audio.sfx('click'); g.sim.updateFields(true); this.renderPanel(); this.toast(`${POLICIES.find((p) => p.id === id)!.name} ${c.policies[id] ? 'erlassen' : 'aufgehoben'}`, 'info'); });
     el.querySelectorAll<HTMLButtonElement>('[data-loan]').forEach((b) => b.onclick = () => { if (g.sim.takeLoan(+b.dataset.loan!)) { this.refresh(); this.renderPanel(); } });
     el.querySelectorAll<HTMLButtonElement>('[data-repay]').forEach((b) => b.onclick = () => { if (g.sim.repayLoan(+b.dataset.repay!)) { this.refresh(); this.renderPanel(); } else this.toast('Nicht genug Geld zum Tilgen', 'warn'); });
     const dm = $('#demolish', el);
@@ -464,4 +504,20 @@ export function wishesHtml(): string {
 }
 export function patchHtml(): string {
   return PATCHNOTES.map((p) => `<article><h3>v${p.version} – ${p.title}</h3><small>${p.date}</small><ul>${p.items.map((i) => `<li>${i}</li>`).join('')}</ul></article>`).join('');
+}
+
+/** animated number counter: counts smoothly to the new value and pops on bigger jumps */
+function tween(el: HTMLElement, to: number, fmt: (n: number) => string) {
+  const e = el as HTMLElement & { _v?: number; _to?: number; _raf?: number };
+  if (e._to === to) return;
+  const from = e._v ?? to; e._to = to;
+  if (Math.abs(to - from) > Math.max(50, Math.abs(from) * 0.02)) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+  if (e._raf) cancelAnimationFrame(e._raf);
+  const t0 = performance.now();
+  const step = () => {
+    const t = Math.min(1, (performance.now() - t0) / 600), k = 1 - (1 - t) ** 3;
+    e._v = from + (to - from) * k; el.textContent = fmt(Math.round(e._v));
+    e._raf = t < 1 ? requestAnimationFrame(step) : 0;
+  };
+  step();
 }

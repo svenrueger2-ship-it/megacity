@@ -13,7 +13,7 @@ export interface SaveMeta { slot: Slot; name: string; mode: string; pop: number;
 interface SaveData extends SaveMeta {
   seed: number; preset: MapPreset;
   h: Float32Array; trees: Uint8Array; temp: Float32Array; moist: Float32Array;
-  road: Uint8Array; zone: Uint8Array;
+  road: Uint8Array; zone: Uint8Array; owned?: Uint8Array; tunnelH?: Float32Array; realEstate?: number;
   buildings: unknown[]; props: unknown[]; nextProp: number;
   city: Record<string, unknown>;
   cam: { x: number; z: number; dist: number; yaw: number; pitch: number };
@@ -35,7 +35,7 @@ async function get<T>(store: string, key: string): Promise<T | undefined> {
   return new Promise((res, rej) => { const tx = d.transaction(store, 'readonly'); const r = tx.objectStore(store).get(key); r.onsuccess = () => res(r.result as T); r.onerror = () => rej(r.error); });
 }
 
-const CITY_KEYS = ['name', 'mode', 'money', 'taxes', 'serviceBudget', 'loans', 'day', 'tod', 'milestone', 'notices', 'noticeId', 'peakPop'] as const;
+const CITY_KEYS = ['name', 'mode', 'money', 'taxes', 'serviceBudget', 'loans', 'day', 'tod', 'milestone', 'notices', 'noticeId', 'peakPop', 'policies', 'priceIndex', 'wageIndex', 'inflation', 'phase', 'phaseMonths'] as const;
 
 export async function saveGame(g: Game, slot: Slot): Promise<void> {
   const c = g.c, t = g.t;
@@ -45,7 +45,7 @@ export async function saveGame(g: Game, slot: Slot): Promise<void> {
   const meta: SaveMeta = { slot, name: c.name, mode: c.mode, pop: c.st.pop, money: Math.round(c.money), date: c.dateString(), saved: Date.now(), version: GAME_VERSION };
   const data: SaveData = {
     ...meta, seed: t.seed, preset: t.preset, h: t.h.slice(), trees: t.trees.slice(), temp: t.temp.slice(), moist: t.moist.slice(),
-    road: c.road.slice(), zone: c.zone.slice(),
+    road: c.road.slice(), zone: c.zone.slice(), owned: c.owned.slice(), tunnelH: c.tunnelH.slice(), realEstate: c.st.realEstate,
     buildings: c.buildings.filter(Boolean).map((b) => ({ ...b!, why: [] })), props: c.props.slice(), nextProp: c.nextProp,
     city, cam: { x: g.cam.target.x, z: g.cam.target.z, dist: g.cam.dist, yaw: g.cam.yaw, pitch: g.cam.pitch },
   };
@@ -67,8 +67,12 @@ export async function loadGame(g: Game, slot: Slot): Promise<boolean> {
   t.dirty = []; t.markDirty(0, 0, 255, 255); t.treesDirty = true;
   const c = new City(t);
   c.road.set(d.road); c.zone.set(d.zone);
+  if (d.owned) c.owned.set(d.owned); else c.owned.fill(1); // older saves: everything owned
+  if (d.tunnelH) c.tunnelH.set(d.tunnelH);
+  if (d.realEstate) c.st.realEstate = d.realEstate;
   const cc = c as unknown as Record<string, unknown>;
   for (const k of CITY_KEYS) if (d.city[k] !== undefined) cc[k] = d.city[k];
+  while (c.taxes.length < 7) c.taxes.push(9);
   c.st.history = (d.city.history as City['st']['history']) || [];
   c.rng.state = (d.city.rng as number) || 1;
   for (const raw of d.buildings as City['buildings']) {

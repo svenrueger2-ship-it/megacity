@@ -4,6 +4,26 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.3.0', date: '03.12.2026', title: 'Wachsende Metropole',
+    items: [
+      'Neues Hauptmenü: im Hintergrund lebt eine komplette Vorzeige-Stadt mit Verkehr, Bürgern, Tag-Nacht-Wechsel und Feuerwerk, dazu animiertes Logo, Live-Anzeige und Feature-Kacheln',
+      'Alle Läden, Fabriken, Büros und Freizeitbetriebe haben generierte Firmennamen (z. B. „Brauerei Hartmann“, „Nordlicht Software AG“, „Café Seeblick“) – Bürger arbeiten dort mit passenden Berufen',
+      'Animationen: Gebäude wachsen aus einem Baugerüst mit Kran und Funken, Abriss-Staubwolken, Rauch und Dampf aus Schornsteinen und Kühltürmen, Springbrunnen, Vogelschwärme, Flugwarnlichter auf Hochhäusern, Neon-Blinklichter, Feuerwerk bei Meilensteinen',
+      'Kamera-Anflug beim Spielstart, einfahrende Bedienleisten, animierte Zähler für Geld und Einwohner',
+      'Neue Zone „Freizeit“ (Hotels, Restaurants, Kinos, Entertainment) – lockt Touristen an',
+      'Neue Straßen: Tunnel durch Berge, Radwege und Fußgängerzonen; Kreisverkehre per Tipp auf eine Kreuzung',
+      'Grundstücke: Im Karrieremodus startest du mit einem kleinen Gebiet und kaufst angrenzende Grundstücke dazu',
+      'Neue Versorgung: Kohlekraftwerk, Wasserwerk, Kläranlage, Mülldeponie, Recyclinghof, Müllverbrennung (liefert Strom)',
+      'Neue Dienste: Krankenhaus, Gymnasium, Universität, Freibad – mit eigenen 3D-Modellen',
+      'Bürger haben Bildung, Einkommensschicht und Bedürfnisse (Wohnen, Arbeit, Sicherheit, Gesundheit, Bildung, Freizeit, Einkaufen, Umwelt)',
+      'Wirtschaft: Inflation, Preis- und Lohnindex, Grundstückspreise, Immobilienmarkt, Aufschwung und Krise, Tourismus-Einnahmen',
+      'Verordnungen: Energiesparen, Wassersparen, Recyclingpflicht, Höhenbegrenzung, Grüne Industrie, Tourismuswerbung, Mittelstand, Gesundheitsvorsorge',
+      'Rückgängig-Knopf und Strg+Z (letzte 12 Aktionen)',
+      'Kleine Städte unter 400 Einwohnern brauchen noch keine Kläranlage und Müllabfuhr',
+      'Entf bleibt die Taste zum Entfernen von Objekten unter der Maus',
+    ],
+  },
+  {
     version: '0.2.0', date: '02.12.2026', title: 'Die Stadt lebt',
     items: [
       'Bürger mit eigenem Leben: Name, Alter, Beruf, Wohnung, Arbeitsplatz und Tagesablauf – sie fahren oder gehen zur Arbeit, in die Schule, zum Einkaufen, in den Park und abends nach Hause',

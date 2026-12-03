@@ -149,18 +149,34 @@ export class Geo {
 
 /** shared uniforms for night lighting */
 export const nightUniform = { value: 0 };
+/** shared animation clock (seconds) and wind strength for swaying vegetation */
+export const timeUniform = { value: 0 };
+export const windUniform = { value: 1 };
 
 /** MeshStandardMaterial with vertex colours + window glow at night (+ per-instance glow factor) */
-export function glowMaterial(opts: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
+export function glowMaterial(opts: THREE.MeshStandardMaterialParameters = {}, sway = 0): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.0, ...opts });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = nightUniform;
+    sh.uniforms.uTime = timeUniform; sh.uniforms.uWind = windUniform;
+    // vegetation: crowns sway in the wind, stronger towards the top, phase varies per instance
+    const swayCode = sway ? `
+#ifdef USE_INSTANCING
+  vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
+#else
+  vec3 ip = vec3(0.0);
+#endif
+  float sh = max(0.0, position.y - 0.8) * ${sway.toFixed(3)} * uWind;
+  float ph = uTime * 1.7 + ip.x * 0.09 + ip.z * 0.07;
+  transformed.x += (sin(ph) * 0.7 + sin(ph * 2.3 + 1.3) * 0.3) * sh;
+  transformed.z += cos(ph * 0.8 + 0.6) * 0.5 * sh;` : '';
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;\n#ifdef USE_INSTANCING\nattribute float iGlow;\n#endif')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;\n#ifdef USE_INSTANCING\nvGlow *= iGlow;\n#endif');
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nattribute float glow;\nvarying float vGlow;\n#ifdef USE_INSTANCING\nattribute float iGlow;\n#endif')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;\n#ifdef USE_INSTANCING\nvGlow *= iGlow;\n#endif' + swayCode);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * vGlow * uNight * 1.6;');
   };
+  if (sway) m.customProgramCacheKey = () => 'sway' + sway;
   return m;
 }

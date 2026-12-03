@@ -6,8 +6,9 @@ import { N, CELL, Zone } from '../config';
 import { City, Building } from '../city/city';
 import { Traffic } from '../city/traffic';
 import { Citizens } from '../city/citizens';
-import { Geo, glowMaterial } from './geo';
-import { buildArchetype, rotorGeometry, zoneKey } from './archetypes';
+import { Geo, glowMaterial, nightUniform } from './geo';
+import { Particles, Birds, Blinkers } from './fx';
+import { buildArchetype, rotorGeometry, zoneKey, spinnersOf, wheelGeometry, gondolaGeometry, carouselGeometry } from './archetypes';
 import { hash01 } from '../core/rng';
 import { SVC } from '../city/defs';
 
@@ -63,21 +64,40 @@ export class ObjectsView {
   lodDist = 380;
   private cVer = -1;
   private props = new Map<string, Pool>();
-  private carPools: Pool[] = []; private walkPool!: Pool;
-  private rotors: Pool;
-  private rotorList: { x: number; y: number; z: number; rot: number; yaw: number }[] = [];
+  private carPools: Pool[] = []; private walkPools: Pool[] = []; private bikePools: Pool[] = [];
+  private rotors: Pool; private wheels: Pool; private gondolas: Pool; private carousels: Pool;
+  private rotorList: { kind: string; x: number; y: number; z: number; rot: number; yaw: number }[] = [];
+  // ---- animation & effects
+  fx = new Particles(3000);
+  sparks = new Particles(2500, true);
+  private rockets: { x: number; y: number; z: number; vy: number; col: number; fuse: number }[] = [];
+  blink = new Blinkers(800);
+  birds: Birds;
+  pointScale = 600;
+  private clock = 0;
+  private known = new Map<number, { key: string; x: number; z: number; y: number; w: number; d: number; h: number }>();
+  private growing = new Map<number, { key: string; t0: number; dur: number; obj: THREE.Group; body: THREE.Mesh; scaffold: THREE.LineSegments; crane?: THREE.Mesh; x: number; z: number; y: number; w: number; d: number; h: number }>();
+  private emitters: { x: number; y: number; z: number; kind: 'smoke' | 'steam' | 'water' | 'smoke2'; rate: number; acc: number }[] = [];
+  private firstBuild = true;
+  private topCache = new Map<string, { x: number; y: number; z: number; h: number }>();
+  private craneGeo = craneGeometry();
+  private scafMat = new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true });
   private bVer = -1; private season = -1; private tVer = -1; private pVer = -1;
   hiddenId = -1; // building being moved/selected
 
   constructor(public c: City, public traffic: Traffic, public citizens: Citizens) {
     // trees: conifer, broadleaf, palm
-    const tm = glowMaterial({ roughness: 0.85 });
+    const tm = glowMaterial({ roughness: 0.85 }, 0.045);
     for (let sp = 0; sp < 5; sp++) this.trees.push(new LodPool(treeGeometry(sp, true), treeGeometry(sp, false), tm, 8192, this.group));
     // vehicles (7 car models + delivery truck) and pedestrians
     for (let m = 0; m < 8; m++) { const p = new Pool(vehicleGeometry(m), this.mat, m === 7 ? 96 : 160); this.carPools.push(p); this.group.add(p.mesh); }
-    this.walkPool = new Pool(personGeometry(), this.mat, 256); this.group.add(this.walkPool.mesh);
+    for (let k = 0; k < 3; k++) { const p = new Pool(personGeometry(k - 1), this.mat, 128); this.walkPools.push(p); this.group.add(p.mesh); }
+    for (let k = 0; k < 2; k++) { const p = new Pool(cyclistGeometry(k), this.mat, 96); this.bikePools.push(p); this.group.add(p.mesh); }
     this.rotors = new Pool(rotorGeometry(), this.mat, 64);
-    this.group.add(this.rotors.mesh);
+    this.wheels = new Pool(wheelGeometry(), this.mat, 16); this.gondolas = new Pool(gondolaGeometry(), this.mat, 256); this.carousels = new Pool(carouselGeometry(), this.mat, 32);
+    this.group.add(this.rotors.mesh, this.wheels.mesh, this.gondolas.mesh, this.carousels.mesh);
+    this.birds = new Birds(6, [N * CELL / 2, N * CELL / 2], N * CELL * 0.35);
+    this.group.add(this.fx.points, this.sparks.points, this.blink.points, this.birds.mesh);
   }
 
   private pool(key: string): LodPool {
@@ -111,14 +131,16 @@ export class ObjectsView {
     this.season = season; this.tVer = terrainVersion;
     this.updateCars(time);
     this.updateRotors(time);
-    void dt;
+    this.animate(time, dt, cam);
   }
 
   private rebuildBuildings(season: number) {
     const c = this.c, t = c.t;
     this.bVer = c.buildVersion;
     this.bInst = [];
-    this.rotorList = [];
+    this.rotorList = []; this.emitters = [];
+    this.blink.begin();
+    const seen = new Set<number>();
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const col = new THREE.Color();
     for (const b of c.buildings) {
@@ -126,6 +148,12 @@ export class ObjectsView {
       const key = b.kind === 'svc' ? `s_${b.svc}_${b.variant % 3}` : zoneKey(b.type, b.level, b.variant);
       const cx = (b.x + b.w / 2) * CELL, cz = (b.z + b.d / 2) * CELL;
       const y = t.cellAvg(b.x, b.z);
+      seen.add(b.id);
+      const top = this.topOf(key);
+      const prev = this.known.get(b.id);
+      if (!this.firstBuild && (!prev || prev.key !== key) && this.growing.size < 40 && !(b.kind === 'zone' && b.type === Zone.Farm && b.level === 0) && b.svc !== 'island') this.startGrow(b, key, cx, y, cz, top.h, !prev);
+      this.known.set(b.id, { key, x: cx, z: cz, y, w: b.w, d: b.d, h: top.h });
+      if (this.growing.has(b.id)) continue;
       q.setFromAxisAngle(up, b.rot * Math.PI / 2);
       m.compose(v.set(cx, y, cz), q, s);
       let glow = 1;
@@ -138,8 +166,128 @@ export class ObjectsView {
         else if (!b.powered) glow = 0;
       }
       this.bInst.push({ pool: this.pool(key), m: m.clone(), col: col.clone(), glow, x: cx, z: cz });
-      if (b.kind === 'svc' && b.svc === 'wind') { const a = b.rot * Math.PI / 2; this.rotorList.push({ x: cx + Math.sin(a) * 1.75, y: y + 30.2, z: cz + Math.cos(a) * 1.75, rot: b.seed % 628 / 100, yaw: a }); }
+      const a = b.rot * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
+      const L = (lx: number, ly: number, lz: number): [number, number, number] => [cx + lx * ca + lz * sa, y + ly, cz - lx * sa + lz * ca];
+      for (const sp of spinnersOf(key)) { const [px, py, pz] = L(sp.x, sp.y, sp.z); this.rotorList.push({ kind: sp.kind, x: px, y: py, z: pz, rot: b.seed % 628 / 100, yaw: a }); }
+      // effects: chimney smoke, cooling-tower steam, fountains, aviation lights
+      const working = !b.abandoned && b.powered;
+      if (working && b.kind === 'zone' && b.type === Zone.Ind && top.h > 6) { const [px, py, pz] = L(top.x, top.y, top.z); this.emitters.push({ x: px, y: py + 0.4, z: pz, kind: b.level >= 2 ? 'smoke2' : 'smoke', rate: 1.2 + b.level * 0.6, acc: hash01(b.seed, 9) }); }
+      if (b.kind === 'svc') {
+        const sv = b.svc;
+        if (sv === 'coal') { for (const [lx, lz] of [[5.5, -5.5], [5.5, 4.5]]) { const [px, py, pz] = L(lx, 12, lz); this.emitters.push({ x: px, y: py, z: pz, kind: 'steam', rate: 3.2, acc: 0 }); } const [px, py, pz] = L(-8.5, 30.5, -6.5); this.emitters.push({ x: px, y: py, z: pz, kind: 'smoke2', rate: 2.2, acc: 0 }); }
+        if (sv === 'gas') { for (const [lx, lz, h] of [[6, -6, 26], [2, -7, 22]]) { const [px, py, pz] = L(lx, h + 0.3, lz); this.emitters.push({ x: px, y: py, z: pz, kind: 'smoke', rate: 1.6, acc: 0 }); } }
+        if (sv === 'incinerator') { const [px, py, pz] = L(5.8, 28.5, -5.8); this.emitters.push({ x: px, y: py, z: pz, kind: 'smoke', rate: 2, acc: 0 }); }
+        if (sv === 'plaza') { const sW = SVC.plaza.w * CELL, sD = SVC.plaza.d * CELL; const [px, py, pz] = L(sW / 4, 2.6, sD / 4); this.emitters.push({ x: px, y: py, z: pz, kind: 'water', rate: 14, acc: 0 }); }
+        if (sv === 'wind') { const [px, py, pz] = L(0, 31.1, 0.2); this.blink.add(px, py, pz, 0xff2a2a, 2.4, 0); }
+        if (sv === 'pool') { const [px, py, pz] = L(7, 7.2, -6); this.emitters.push({ x: px, y: py - 6.5, z: pz + 3, kind: 'water', rate: 4, acc: 0 }); }
+      }
+      if (top.h > 34) { const [px, py, pz] = L(top.x, top.y, top.z); this.blink.add(px, py + 0.6, pz, 0xff2a2a, 2.6, 0); }
+      if (b.kind === 'zone' && b.type === Zone.Leisure && b.level === 3 && working) { const [px, py, pz] = L(0, top.h + 1, 0); this.blink.add(px, py, pz, [0xff4fd8, 0x4fd8ff, 0xffd84f][b.variant % 3], 3.2, 1); }
     }
+    // demolished buildings → dust cloud
+    if (!this.firstBuild) for (const [id, k] of this.known) if (!seen.has(id)) { this.known.delete(id); this.dust(k.x, k.y, k.z, k.w * CELL, k.d * CELL, Math.min(1.6, 0.5 + k.h / 25)); this.stopGrow(id); }
+    for (const id of [...this.known.keys()]) if (!seen.has(id)) this.known.delete(id);
+    this.firstBuild = false;
+    this.blink.end();
+  }
+
+  /** highest point of an archetype (chimney tip / roof) in local coordinates */
+  private topOf(key: string) {
+    let r = this.topCache.get(key);
+    if (!r) {
+      const pa = this.pool(key).hi.geo.getAttribute('position') as THREE.BufferAttribute;
+      let bi = 0; for (let i = 1; i < pa.count; i++) if (pa.getY(i) > pa.getY(bi)) bi = i;
+      r = { x: pa.getX(bi), y: pa.getY(bi), z: pa.getZ(bi), h: pa.getY(bi) };
+      this.topCache.set(key, r);
+    }
+    return r;
+  }
+
+  private startGrow(b: Building, key: string, cx: number, y: number, cz: number, h: number, fresh: boolean) {
+    this.stopGrow(b.id);
+    const obj = new THREE.Group(); obj.position.set(cx, y, cz); obj.rotation.y = b.rot * Math.PI / 2;
+    const body = new THREE.Mesh(this.pool(key).hi.geo, this.mat); body.castShadow = true; body.receiveShadow = true; body.scale.y = 0.001;
+    const W = b.w * CELL - 0.8, D = b.d * CELL - 0.8;
+    const scaffold = new THREE.LineSegments(scaffoldGeometry(W, Math.max(3, h), D), this.scafMat.clone()); scaffold.scale.y = 0.001;
+    obj.add(body, scaffold);
+    let crane: THREE.Mesh | undefined;
+    if (h > 14) { crane = new THREE.Mesh(this.craneGeo, this.mat); crane.position.set(W / 2 + 1.2, 0, -D / 2 + 1); crane.scale.setScalar(Math.max(0.8, (h + 8) / 30)); obj.add(crane); }
+    this.group.add(obj);
+    const dur = (fresh ? 2.4 : 1.6) + Math.min(3, h * 0.04);
+    this.growing.set(b.id, { key, t0: this.clock, dur, obj, body, scaffold, crane, x: cx, z: cz, y, w: b.w, d: b.d, h });
+    if (fresh) this.dust(cx, y, cz, b.w * CELL, b.d * CELL, 0.5);
+  }
+  private stopGrow(id: number) {
+    const g = this.growing.get(id); if (!g) return;
+    this.group.remove(g.obj); g.scaffold.geometry.dispose(); (g.scaffold.material as THREE.Material).dispose();
+    this.growing.delete(id);
+  }
+  /** launch a small fireworks show around (x, z) – milestones, menu nights */
+  fireworks(x: number, z: number, count = 6) {
+    const cols = [0xff4d6d, 0x4dd2ff, 0xffd24d, 0x7cff6b, 0xc77dff, 0xff9f43];
+    const g = this.c.t.heightAt(x, z);
+    for (let k = 0; k < count; k++) this.rockets.push({ x: x + (Math.random() - 0.5) * 90, y: g + 2, z: z + (Math.random() - 0.5) * 90, vy: 48 + Math.random() * 18, col: cols[(Math.random() * cols.length) | 0], fuse: 1.3 + Math.random() * 0.9 + k * 0.35 });
+  }
+  /** dust cloud (construction start, demolition) */
+  dust(x: number, y: number, z: number, w: number, d: number, k = 1) {
+    const n = Math.round(14 + 26 * k);
+    for (let i = 0; i < n; i++) {
+      const px = x + (Math.random() - 0.5) * w, pz = z + (Math.random() - 0.5) * d;
+      const sh = 0.55 + Math.random() * 0.25;
+      this.fx.emit(px, y + Math.random() * 2 * k, pz, (px - x) * 0.4, 1 + Math.random() * 2.5 * k, (pz - z) * 0.4, 1.6 + Math.random() * 1.6 * k, 2.5 * k + 1, 7 * k + 4, _col.setRGB(sh * 0.95, sh * 0.88, sh * 0.76), 0.75, 0.4, 0.9);
+    }
+  }
+
+  private animate(time: number, dt: number, cam: THREE.Vector3) {
+    this.clock += dt;
+    const night = nightUniform.value;
+    // construction: building rises out of a scaffold, crane turns, sparks fly
+    let done = false;
+    for (const [id, g] of this.growing) {
+      const t = Math.min(1, (this.clock - g.t0) / g.dur);
+      const e = t < 1 ? 1 - Math.pow(1 - t, 3) : 1;
+      g.body.scale.y = Math.max(0.001, e * (1 + Math.sin(t * Math.PI) * 0.04));
+      g.scaffold.scale.y = Math.max(0.001, Math.min(1, t * 1.8));
+      (g.scaffold.material as THREE.LineBasicMaterial).opacity = t < 0.75 ? 1 : Math.max(0, 1 - (t - 0.75) * 4);
+      if (g.crane) { g.crane.rotation.y = Math.sin(this.clock * 0.6 + id) * 1.2; g.crane.visible = t < 0.95; }
+      if (Math.random() < dt * 6 && t < 0.9) { const hy = g.y + g.h * e; this.fx.emit(g.x + (Math.random() - 0.5) * g.w * CELL * 0.7, hy, g.z + (Math.random() - 0.5) * g.d * CELL * 0.7, (Math.random() - 0.5) * 3, 2 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.5, 0.5, 0.2, 0xffc94d, 1, 9, 0.2); }
+      if (t >= 1) { this.stopGrow(id); done = true; }
+    }
+    if (done) this.bVer = -1; // re-instance finished buildings
+    // emitters near the camera
+    const lim2 = 700 * 700;
+    for (const em of this.emitters) {
+      const dx = em.x - cam.x, dz = em.z - cam.z; if (dx * dx + dz * dz > lim2) continue;
+      em.acc += dt * em.rate;
+      while (em.acc >= 1) {
+        em.acc -= 1;
+        const j = () => (Math.random() - 0.5);
+        if (em.kind === 'smoke') { const s = 0.48 + Math.random() * 0.15; this.fx.emit(em.x + j() * 0.6, em.y, em.z + j() * 0.6, j() * 0.8, 2.2 + Math.random(), j() * 0.8, 5 + Math.random() * 3, 1.8, 9, _col.setRGB(s, s, s * 1.02), 0.55, -0.15, 0.25); }
+        else if (em.kind === 'smoke2') { const s = 0.3 + Math.random() * 0.12; this.fx.emit(em.x + j(), em.y, em.z + j(), j(), 3 + Math.random(), j(), 6 + Math.random() * 3, 2.5, 13, _col.setRGB(s, s * 0.98, s * 0.95), 0.65, -0.1, 0.22); }
+        else if (em.kind === 'steam') { const s = 0.92 + Math.random() * 0.08; this.fx.emit(em.x + j() * 4, em.y, em.z + j() * 4, j(), 3.5 + Math.random() * 1.5, j(), 4 + Math.random() * 3, 5, 16, _col.setRGB(s, s, s), 0.5, -0.2, 0.3); }
+        else { const a = Math.random() * 6.28, r = Math.random() * 0.6; this.fx.emit(em.x, em.y, em.z, Math.cos(a) * r, 4.5 + Math.random() * 1.5, Math.sin(a) * r, 1.1, 0.35, 0.5, _col.setRGB(0.75, 0.9, 1), 0.85, 9.8, 0.05); }
+      }
+    }
+    // fireworks: rockets with glowing trail, then a coloured burst
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i];
+      r.fuse -= dt; r.y += r.vy * dt; r.vy *= 1 - dt * 0.4;
+      this.sparks.emit(r.x, r.y, r.z, (Math.random() - 0.5) * 0.6, -1, (Math.random() - 0.5) * 0.6, 0.45, 1.4, 0.3, 0xffd9a0, 0.8, 0, 0.5);
+      if (r.fuse <= 0) {
+        this.rockets.splice(i, 1);
+        const n = 70, ring = Math.random() < 0.35;
+        for (let k = 0; k < n; k++) {
+          const a = Math.random() * 6.283, b = ring ? (Math.random() - 0.5) * 0.25 : Math.acos(2 * Math.random() - 1) - Math.PI / 2, sp = ring ? 16 : 9 + Math.random() * 8;
+          const col = k % 7 === 0 ? 0xffffff : r.col;
+          this.sparks.emit(r.x, r.y, r.z, Math.cos(a) * Math.cos(b) * sp, Math.sin(b) * sp + 2, Math.sin(a) * Math.cos(b) * sp, 1.6 + Math.random() * 0.9, 3.2, 1.2, col, 1, 4.5, 1.1);
+        }
+      }
+    }
+    this.sparks.update(Math.min(dt, 0.1), 0.6, 0.6); this.sparks.mat.uniforms.uScale.value = this.pointScale;
+    this.fx.update(Math.min(dt, 0.1), 1.6, 0.6);
+    this.fx.mat.uniforms.uScale.value = this.pointScale; this.blink.mat.uniforms.uScale.value = this.pointScale;
+    this.blink.update(time, night);
+    this.birds.update(time, 1 - night, (x, z) => this.c.t.heightAt(x, z));
   }
 
   private rebuildTrees(season: number) {
@@ -208,26 +356,50 @@ export class ObjectsView {
       this.carPools[Math.min(7, car.model)].add(this.group, m, col, car.park > 0 ? 0 : 1);
     }
     for (const p of this.carPools) p.end();
-    // pedestrians – walking bob + slight sway
-    const wp = this.walkPool; wp.begin();
+    // pedestrians (3-pose walk cycle) and cyclists (2 pedal poses)
+    for (const p of this.walkPools) p.begin();
+    for (const p of this.bikePools) p.begin();
     s.setScalar(1);
     for (const w of this.citizens.walkers) {
       const ci = this.citizens.list.get(w.cid);
-      const ph = time * 9 * w.speed + w.cid;
-      q.setFromAxisAngle(up, w.yaw + Math.sin(ph) * 0.06);
-      m.compose(v.set(w.x, w.y + Math.abs(Math.sin(ph)) * 0.08, w.z), q, s);
       col.set(ci ? ci.shirt : 0xffffff);
-      wp.add(this.group, m, col, 0);
+      if (w.bike) {
+        const ph = time * 2.2 * w.speed + w.cid;
+        q.setFromAxisAngle(up, w.yaw);
+        m.compose(v.set(w.x, w.y, w.z), q, s);
+        this.bikePools[Math.sin(ph) > 0 ? 1 : 0].add(this.group, m, col, 0);
+        continue;
+      }
+      const ph = time * 3.4 * w.speed + w.cid, sp = Math.sin(ph);
+      q.setFromAxisAngle(up, w.yaw + sp * 0.04);
+      m.compose(v.set(w.x, w.y + Math.abs(Math.cos(ph)) * 0.06, w.z), q, s);
+      this.walkPools[sp > 0.4 ? 2 : sp < -0.4 ? 0 : 1].add(this.group, m, col, 0);
     }
-    wp.end();
+    for (const p of this.walkPools) p.end();
+    for (const p of this.bikePools) p.end();
   }
 
   private updateRotors(time: number) {
     const p = this.rotors; p.begin();
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), ax = new THREE.Vector3(0, 0, 1), up = new THREE.Vector3(0, 1, 0);
     const white = new THREE.Color(1, 1, 1);
-    for (const r of this.rotorList) { q.setFromAxisAngle(ax, r.rot + time * 1.3); qy.setFromAxisAngle(up, r.yaw); qy.multiply(q); m.compose(v.set(r.x, r.y, r.z), qy, s); p.add(this.group, m, white, 0); }
-    p.end();
+    this.wheels.begin(); this.gondolas.begin(); this.carousels.begin();
+    const half = new THREE.Vector3(0.5, 0.5, 0.5), gs = new THREE.Vector3(0.75, 0.75, 0.75), gq = new THREE.Quaternion(), gc = new THREE.Color();
+    const GC = [0xe63946, 0xffd166, 0x06d6a0, 0x118ab2, 0xf97316, 0xa855f7];
+    for (const r of this.rotorList) {
+      if (r.kind === 'rotor') { q.setFromAxisAngle(ax, r.rot + time * 1.3); qy.setFromAxisAngle(up, r.yaw); qy.multiply(q); m.compose(v.set(r.x, r.y, r.z), qy, s); p.add(this.group, m, white, 0); }
+      else if (r.kind === 'wheel') {
+        const ang = r.rot + time * 0.12;
+        q.setFromAxisAngle(ax, ang); qy.setFromAxisAngle(up, r.yaw); qy.multiply(q); m.compose(v.set(r.x, r.y, r.z), qy, half); this.wheels.add(this.group, m, white, 1);
+        gq.setFromAxisAngle(up, r.yaw);
+        const ca = Math.cos(r.yaw), sa = Math.sin(r.yaw);
+        for (let k = 0; k < 12; k++) {
+          const a = ang + k / 12 * Math.PI * 2, lx = Math.cos(a) * 4.2, ly = Math.sin(a) * 4.2;
+          m.compose(v.set(r.x + lx * ca, r.y + ly, r.z - lx * sa), gq, gs); this.gondolas.add(this.group, m, gc.set(GC[k % 6]), 1);
+        }
+      } else { q.setFromAxisAngle(up, r.rot + time * 0.9); m.compose(v.set(r.x, r.y, r.z), q, s); this.carousels.add(this.group, m, white, 1); }
+    }
+    p.end(); this.wheels.end(); this.gondolas.end(); this.carousels.end();
   }
 
   /** for previews */
@@ -263,14 +435,37 @@ export function vehicleGeometry(m: number): THREE.BufferGeometry {
 }
 
 /** low-poly person (shirt is white → instance colour) */
-export function personGeometry(): THREE.BufferGeometry {
+/** pedestrian in one of three walk-cycle poses (-1, 0, 1): legs and arms swing */
+export function personGeometry(pose = 0): THREE.BufferGeometry {
   const g = new Geo(true);
-  g.box(-0.13, 0, 0, 0.18, 0.85, 0.22, 0x2f3e56); g.box(0.13, 0, 0, 0.18, 0.85, 0.22, 0x2f3e56);   // legs
-  g.box(0, 0.85, 0, 0.5, 0.65, 0.3, 0xffffff);                                                     // shirt
-  g.box(-0.31, 0.95, 0, 0.12, 0.55, 0.16, 0xffffff); g.box(0.31, 0.95, 0, 0.12, 0.55, 0.16, 0xffffff); // arms
-  g.blob(0, 1.5, 0, 0.17, 0.38, 0xf1c27d);                                                         // head
-  g.box(0, 1.78, -0.02, 0.3, 0.1, 0.3, 0x4a3426);                                                  // hair
-  g.box(-0.13, 0, 0.04, 0.2, 0.1, 0.3, 0x1f2937); g.box(0.13, 0, 0.04, 0.2, 0.1, 0.3, 0x1f2937);    // shoes
+  const limb = (x: number, top: number, len: number, w: number, d: number, ang: number, col: number) => {
+    // box hanging from a pivot at height top, rotated around x by ang (forward = +z)
+    const s = Math.sin(ang), c = Math.cos(ang);
+    const P = (dx: number, dy: number, dz: number) => [x + dx, top + dy * c - dz * s, dy * s + dz * c];
+    const a = P(-w / 2, -len, -d / 2), b = P(w / 2, -len, -d / 2), cc = P(w / 2, -len, d / 2), dd = P(-w / 2, -len, d / 2);
+    const e = P(-w / 2, 0, -d / 2), f = P(w / 2, 0, -d / 2), gg = P(w / 2, 0, d / 2), h = P(-w / 2, 0, d / 2);
+    g.quad(dd, cc, gg, h, col); g.quad(b, a, e, f, col); g.quad(cc, b, f, gg, col); g.quad(a, dd, h, e, col); g.quad(a, b, cc, dd, col);
+  };
+  const sw = pose * 0.45;
+  limb(-0.13, 0.85, 0.85, 0.18, 0.22, sw, 0x2f3e56); limb(0.13, 0.85, 0.85, 0.18, 0.22, -sw, 0x2f3e56);   // legs
+  g.box(0, 0.85, 0, 0.5, 0.65, 0.3, 0xffffff);                                                         // shirt
+  limb(-0.31, 1.5, 0.55, 0.12, 0.16, -sw * 0.8, 0xffffff); limb(0.31, 1.5, 0.55, 0.12, 0.16, sw * 0.8, 0xffffff); // arms
+  g.blob(0, 1.5, 0, 0.17, 0.38, 0xf1c27d);                                                             // head
+  g.box(0, 1.78, -0.02, 0.3, 0.1, 0.3, 0x4a3426);                                                      // hair
+  return g.build(false);
+}
+/** cyclist (rider shirt takes the instance colour), two pedal poses */
+export function cyclistGeometry(pose = 0): THREE.BufferGeometry {
+  const g = new Geo(true), F = 0x1f2937;
+  const wheel = (z: number) => { for (let k = 0; k < 10; k++) { const a0 = k / 10 * Math.PI * 2, a1 = (k + 1) / 10 * Math.PI * 2, r = 0.34; g.quad([-0.03, 0.36 + Math.sin(a0) * r, z + Math.cos(a0) * r], [0.03, 0.36 + Math.sin(a0) * r, z + Math.cos(a0) * r], [0.03, 0.36 + Math.sin(a1) * r, z + Math.cos(a1) * r], [-0.03, 0.36 + Math.sin(a1) * r, z + Math.cos(a1) * r], 0x111111); } };
+  wheel(0.55); wheel(-0.55);
+  g.box(0, 0.5, 0, 0.06, 0.06, 0.9, 0x0e7490); g.box(0, 0.36, -0.2, 0.06, 0.5, 0.06, 0x0e7490); g.box(0, 0.36, 0.45, 0.06, 0.65, 0.06, 0x0e7490);
+  g.box(0, 0.95, 0.42, 0.5, 0.05, 0.05, F); g.box(0, 0.86, -0.22, 0.18, 0.06, 0.28, F);
+  const p = pose ? 0.16 : -0.16;
+  g.box(-0.12, 0.42 + p, -0.05, 0.14, 0.5, 0.16, 0x2f3e56); g.box(0.12, 0.42 - p, -0.05, 0.14, 0.5, 0.16, 0x2f3e56);
+  g.box(0, 0.9, -0.12, 0.44, 0.6, 0.28, 0xffffff);
+  g.box(-0.24, 1.0, 0.18, 0.1, 0.1, 0.5, 0xffffff); g.box(0.24, 1.0, 0.18, 0.1, 0.1, 0.5, 0xffffff);
+  g.blob(0, 1.5, -0.04, 0.17, 0.36, 0xf1c27d); g.box(0, 1.78, -0.06, 0.34, 0.14, 0.38, [0xe63946, 0x1d7cd6][pose]);
   return g.build(false);
 }
 
@@ -314,3 +509,28 @@ export function propGeometry(type: string): THREE.BufferGeometry {
 }
 
 export { SVC };
+
+const _col = new THREE.Color();
+/** scaffold lines: poles and a ring every 3 m */
+function scaffoldGeometry(w: number, h: number, d: number): THREE.BufferGeometry {
+  const v: number[] = [], x0 = -w / 2, x1 = w / 2, z0 = -d / 2, z1 = d / 2;
+  const L = (a: number[], b: number[]) => v.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+  const nx = Math.max(1, Math.round(w / 3)), nz = Math.max(1, Math.round(d / 3));
+  for (let i = 0; i <= nx; i++) { const x = x0 + (x1 - x0) * i / nx; L([x, 0, z0], [x, h, z0]); L([x, 0, z1], [x, h, z1]); }
+  for (let i = 1; i < nz; i++) { const z = z0 + (z1 - z0) * i / nz; L([x0, 0, z], [x0, h, z]); L([x1, 0, z], [x1, h, z]); }
+  for (let y = 0; y <= h + 0.01; y += 3) { L([x0, y, z0], [x1, y, z0]); L([x1, y, z0], [x1, y, z1]); L([x1, y, z1], [x0, y, z1]); L([x0, y, z1], [x0, y, z0]); }
+  for (let i = 0; i < nx; i++) { const xa = x0 + (x1 - x0) * i / nx, xb = x0 + (x1 - x0) * (i + 1) / nx; for (let y = 0; y + 3 <= h; y += 3) { L([xa, y, z1], [xb, y + 3, z1]); L([xa, y, z0], [xb, y + 3, z0]); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); return g;
+}
+/** tower crane (local origin = mast foot), jib along +x */
+function craneGeometry(): THREE.BufferGeometry {
+  const g = new Geo(), Y = 0xfacc15;
+  g.box(0, 0, 0, 1.6, 0.6, 1.6, 0x6b7280);
+  for (const [x, z] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) g.box(x, 0.6, z, 0.12, 24, 0.12, Y);
+  for (let y = 1.5; y < 24; y += 2) { g.box(0, y, -0.45, 0.9, 0.08, 0.08, Y); g.box(0, y, 0.45, 0.9, 0.08, 0.08, Y); g.box(-0.45, y, 0, 0.08, 0.08, 0.9, Y); g.box(0.45, y, 0, 0.08, 0.08, 0.9, Y); }
+  g.box(0, 24.6, 0, 1.4, 1.4, 1.2, 0xf1f5f9, { glow: 0.6 });
+  g.box(6, 26, 0, 16, 0.6, 0.8, Y); g.box(-4.5, 26, 0, 5, 0.6, 0.8, Y); g.box(-6, 25.2, 0, 2, 1.4, 1.2, 0x6b7280);
+  g.pyramid(0, 26.6, 0, 0.8, 0.8, 3, Y);
+  g.box(9, 18, 0, 0.04, 8, 0.04, 0x1f2937); g.box(9, 17.4, 0, 0.8, 0.6, 0.8, 0x374151);
+  return g.build(false);
+}

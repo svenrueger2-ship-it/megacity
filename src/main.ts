@@ -1,5 +1,6 @@
 // Entry point: boot, main menu (with live 3D background), new game, continue, live updates.
 
+import { buildShowcase } from './game/showcase';
 import { Game } from './game/game';
 import { Hud, patchHtml, wishesHtml } from './ui/hud';
 import { bindInput } from './ui/input';
@@ -46,14 +47,23 @@ function startGame() {
   game.menuMode = false; game.cam.orbit = 0;
   menu.classList.remove('open'); hud.root.classList.remove('hidden');
   game.setSpeed(1); hud.renderTray(); hud.refresh();
+  // cinematic fly-in from high above down to the city
+  const d = Math.min(game.cam.dist, 520), p = game.cam.pitch;
+  game.cam.dist = d * 3.4; game.cam.pitch = 1.15; game.cam.yaw -= 0.9; game.cam.snap();
+  game.cam.dist = d; game.cam.pitch = p; game.cam.yaw += 0.9;
+  hud.root.classList.remove('enter'); void hud.root.offsetWidth; hud.root.classList.add('enter');
 }
 
 async function showMenu() {
   game.menuMode = true; game.cam.orbit = 0.035;
-  if (!game.tv) { game.newWorld(Math.floor(Math.random() * 1e6), MAP_PRESETS[Math.floor(Math.random() * 4)].id, { name: 'Menü', mode: 'sandbox' }); game.c.day = 150; }
+  if (!game.tv) {
+    game.newWorld(Math.floor(Math.random() * 1e6), MAP_PRESETS[Math.floor(Math.random() * 4)].id, { name: SHOW_NAMES[Math.floor(Math.random() * SHOW_NAMES.length)], mode: 'sandbox' });
+    const sc = buildShowcase(game); game.cam.jump(sc.cx, sc.cz, 420); game.cam.snap();
+    game.c.tod = 16.5;
+  }
   game.setTool({ kind: 'inspect' }); game.setInfo('');
   hud.root.classList.add('hidden'); hud.panel = ''; hud.renderPanel();
-  game.cam.pitch = 0.42; game.cam.dist = 900;
+  game.menuDist = 430;
   const saves = await listSaves();
   const auto = saves.find((s) => s.slot === 'auto');
   menu.innerHTML = `
@@ -67,7 +77,7 @@ async function showMenu() {
       </div>
       <div class="mfoot">v${GAME_VERSION}${platform.app ? ' · ' + platform.name + '-App' : ''} · Live-Updates aktiv</div>
     </div>
-    <div class="mcenter" id="mcenter"></div>
+    <div class="mcenter" id="mcenter">${showcaseHtml()}</div>
     <div class="mright">
       <div class="tabs"><button class="on" data-tab="p">Patchnotes</button><button data-tab="w">Fan-Wünsche</button></div>
       <div class="tabbody" id="tabbody">${patchHtml()}</div>
@@ -89,6 +99,25 @@ async function showMenu() {
     import('./storage/save').then((m) => m.saveSetting('quality', q));
   };
 }
+
+const SHOW_NAMES = ['Lindenfeld', 'Neuhafen', 'Sonnenberg', 'Rheinau', 'Kranichstadt', 'Weißensee', 'Altmühl', 'Bergheim'];
+const FEATURES: [string, string, string][] = [
+  ['home', 'Stadt bauen', '7 Zonenarten, über 160 Gebäudemodelle, Tunnel, Kreisverkehre und Radwege'],
+  ['money', 'Wirtschaft', 'Inflation, Löhne, Grundstückspreise, Verordnungen und Firmen mit eigenen Namen'],
+  ['people', 'Lebendige Bürger', 'Jeder Bewohner hat Namen, Job und Tagesablauf – folge ihm durch die Stadt'],
+  ['power', 'Versorgung', 'Strom, Wasser, Abwasser, Müll, Gesundheit und Bildung bis zur Universität'],
+];
+function showcaseHtml() {
+  return `<div class="mshow">
+    <div class="mlive"><i></i><span>Live-Vorschau</span><b id="ml-city">${esc(game.c?.name || '')}</b><small id="ml-stats"></small></div>
+    <div class="mfeat">${FEATURES.map(([ic, t, d], i) => `<div class="feat" style="animation-delay:${0.25 + i * 0.12}s">${icon(ic, 22)}<b>${t}</b><small>${d}</small></div>`).join('')}</div>
+  </div>`;
+}
+setInterval(() => {
+  const el = document.getElementById('ml-stats'); if (!el || !game.menuMode || !game.c?.st) return;
+  const h = Math.floor(game.c.tod), m = Math.floor((game.c.tod % 1) * 60);
+  el.textContent = `${game.c.st.pop.toLocaleString('de-DE')} Einwohner · ${game.c.buildings.filter(Boolean).length} Gebäude · ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} Uhr`;
+}, 500);
 
 function esc(s: string) { return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }
 

@@ -1,8 +1,8 @@
 // City state + player actions (roads, zones, services, props, bulldozer). Pure data, no rendering.
 
-import { N, CELL, Zone, Road, ROADS, START_YEAR, WATER_LEVEL } from '../config';
+import { N, CELL, Zone, Road, ROADS, START_YEAR, WATER_LEVEL, PLOTS, PLOT_CELLS } from '../config';
 import { Terrain } from '../world/terrain';
-import { SVC, ZONE_COST, PROP, UNLOCK_ROAD, UNLOCK_ZONE, MONTHS, seasonOfMonth, LoanDef } from './defs';
+import { SVC, ZONE_COST, PROP, UNLOCK_ROAD, UNLOCK_ZONE, MONTHS, seasonOfMonth, LoanDef, plotPrice } from './defs';
 import { Rng } from '../core/rng';
 
 export interface Building {
@@ -16,6 +16,8 @@ export interface Building {
   born: number; seed: number; variant: number;
   /** last computed explanation of the happiness value (transparent economy) */
   why: [string, number][];
+  // phase 3
+  garbage?: number; sewered?: boolean; edu?: number; wealth?: number; needs?: number[]; fill?: number;
 }
 export interface Prop { id: number; type: string; x: number; z: number; rot: number }
 export interface Loan extends LoanDef { left: number; payment: number }
@@ -39,7 +41,7 @@ export class City {
   nextProp = 1;
 
   money = 70000;
-  taxes = [0, 10, 10, 10, 10, 8];          // per zone type (%)
+  taxes = [0, 10, 10, 10, 10, 8, 10];          // per zone type (%)
   serviceBudget = 100;                      // % funding of services
   loans: Loan[] = [];
   day = 0;           // calendar days since 1.1.START_YEAR
@@ -48,6 +50,15 @@ export class City {
   rng = new Rng(12345);
   notices: Notice[] = [];
   noticeId = 1;
+  /** owned land plots (PLOTS × PLOTS) */
+  owned = new Uint8Array(PLOTS * PLOTS);
+  /** road deck height of tunnel cells */
+  tunnelH = new Float32Array(N * N);
+  /** active ordinances */
+  policies: Record<string, boolean> = {};
+  // economy (phase 3)
+  priceIndex = 1; wageIndex = 1; inflation = 0.02; phase: 'normal' | 'boom' | 'crisis' = 'normal'; phaseMonths = 0;
+  plotsVersion = 1;
   roadsVersion = 1;   // bumps when the road network changes (traffic re-routes)
   zonesVersion = 1;
   buildVersion = 1;   // bumps when buildings change (renderer)
@@ -61,6 +72,11 @@ export class City {
     powerCap: 0, powerUse: 0, waterCap: 0, waterUse: 0,
     incomeM: 0, expenseM: 0, incomeBy: { res: 0, com: 0, ind: 0, office: 0, farm: 0 }, expenseBy: { roads: 0, services: 0, loans: 0 },
     trafficFlow: 100, cars: 0, buildings: 0, tourism: 0,
+    garbageProd: 0, garbageCap: 0, garbageUncollected: 0, landfillFill: 0, landfillCap: 0,
+    sewage: 0, sewageCap: 0, healthCap: 0, health: 0,
+    edu: [0, 0, 0, 0], classes: [0, 0, 0], needs: [0, 0, 0, 0, 0, 0, 0, 0],
+    wage: 2400, landPrice: 120, realEstate: 100, tourists: 0, tourismIncome: 0, policyCost: 0,
+    incomeLeisure: 0,
     history: [] as { day: number; pop: number; money: number; happy: number }[],
   };
 
@@ -76,6 +92,43 @@ export class City {
   get season() { return seasonOfMonth(this.month); }
   dateString() { return `${(this.day % 30) + 1}. ${MONTHS[this.month]} ${this.year}`; }
   canAfford(c: number) { return this.sandbox || this.money >= c; }
+  /** building costs follow inflation */
+  price(c: number) { return Math.round(c * this.priceIndex); }
+  policy(id: string) { return !!this.policies[id]; }
+  // ------------------------------------------------------------------ land plots
+  plotOf(x: number, z: number) { return Math.floor(z / PLOT_CELLS) * PLOTS + Math.floor(x / PLOT_CELLS); }
+  ownedCell(x: number, z: number) { return this.sandbox || (this.inside(x, z) && this.owned[this.plotOf(x, z)] === 1); }
+  ownedCount() { let n = 0; for (const o of this.owned) n += o; return n; }
+  plotNeighbourOwned(p: number) { const px = p % PLOTS, pz = (p / PLOTS) | 0; return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => { const x = px + dx, z = pz + dz; return x >= 0 && z >= 0 && x < PLOTS && z < PLOTS && this.owned[z * PLOTS + x]; }); }
+  nextPlotPrice() { return plotPrice(this.ownedCount(), this.priceIndex); }
+  buyPlot(p: number): string {
+    if (this.sandbox) return 'Sandbox: alle Grundstücke gehören dir';
+    if (this.owned[p]) return 'Gehört dir schon';
+    if (!this.plotNeighbourOwned(p)) return 'Nur Grundstücke neben deinem Gebiet';
+    const price = this.nextPlotPrice();
+    if (this.money < price) return 'Nicht genug Geld';
+    this.money -= price; this.owned[p] = 1; this.plotsVersion++;
+    this.notify(`Grundstück gekauft für ${price.toLocaleString('de-DE')} €`, 'good');
+    return '';
+  }
+  sellPlot(p: number): string {
+    if (this.sandbox || !this.owned[p]) return 'Gehört dir nicht';
+    if (this.ownedCount() <= 1) return 'Das letzte Grundstück kann nicht verkauft werden';
+    const x0 = (p % PLOTS) * PLOT_CELLS, z0 = ((p / PLOTS) | 0) * PLOT_CELLS;
+    for (let z = z0; z < z0 + PLOT_CELLS; z++) for (let x = x0; x < x0 + PLOT_CELLS; x++) if (this.road[z * N + x] || this.bld[z * N + x] >= 0 || this.zone[z * N + x]) return 'Nur leere Grundstücke können verkauft werden';
+    this.owned[p] = 0; this.plotsVersion++;
+    const back = Math.round(plotPrice(this.ownedCount(), this.priceIndex) * 0.5);
+    this.money += back;
+    this.notify(`Grundstück verkauft für ${back.toLocaleString('de-DE')} €`, 'info');
+    return '';
+  }
+  /** start: own the 2×2 plots around a position */
+  claimStart(cx: number, cz: number) {
+    this.owned.fill(0);
+    const px = Math.min(PLOTS - 2, Math.max(0, Math.round(cx / PLOT_CELLS) - 1)), pz = Math.min(PLOTS - 2, Math.max(0, Math.round(cz / PLOT_CELLS) - 1));
+    for (let z = pz; z < pz + 2; z++) for (let x = px; x < px + 2; x++) this.owned[z * PLOTS + x] = 1;
+    this.plotsVersion++;
+  }
   spend(c: number) { if (!this.sandbox) this.money -= c; }
   notify(text: string, kind: Notice['kind'] = 'info') {
     this.notices.push({ id: this.noticeId++, day: this.day, text, kind });
@@ -101,7 +154,7 @@ export class City {
         const nx = x + DIRS[d][0], nz = z + DIRS[d][1];
         if (!this.inside(nx, nz)) continue;
         const r = this.road[nz * N + nx];
-        if (r === Road.Street || r === Road.Avenue) { this.acc[i] = 1; this.accDir[i] = d; q.push(i); break; }
+        if (r && ROADS[r].zoneable) { this.acc[i] = 1; this.accDir[i] = d; q.push(i); break; }
       }
     }
     for (let h = 0; h < q.length; h++) {
@@ -132,7 +185,14 @@ export class City {
     for (const [x, z] of cells) {
       const i = z * N + x, cur = this.road[i];
       const b = this.building(x, z);
+      if (!this.ownedCell(x, z)) { reason = 'Grundstück gehört dir nicht – erst kaufen'; break; }
       if (b && b.kind === 'svc') { reason = 'Gebäude im Weg'; break; }
+      if (type === Road.Tunnel) {
+        if (this.t.isWater(x, z)) { reason = 'Tunnel nicht unter Wasser'; break; }
+        if (b) { reason = 'Gebäude im Weg'; break; }
+        if (cur !== type) cost += ROADS[type].cost;
+        continue;
+      }
       if (this.t.isWater(x, z)) { bridge++; run++; if (run > 14) { reason = 'Brücke zu lang (max. 14 Felder)'; break; } }
       else run = 0;
       if (cur === type) continue;
@@ -140,12 +200,21 @@ export class City {
       cost += Math.max(0, c);
       if (this.t.slope(x, z) > 14 && !this.t.isWater(x, z)) { reason = 'Zu steil – Gelände erst glätten'; break; }
     }
+    cost = this.price(cost);
+    if (type === Road.Tunnel && !reason && cells.length < 3) reason = 'Tunnel braucht mindestens 3 Felder';
     if (!reason && !this.canAfford(cost)) reason = 'Nicht genug Geld';
     return { cost: Math.round(cost), ok: !reason, reason, bridge };
   }
   buildRoad(cells: [number, number][], type: number): boolean {
     const p = this.roadPlan(cells, type);
     if (!p.ok) return false;
+    if (type === Road.Tunnel) { // straight underground line between the two portals, terrain untouched
+      const [ax, az] = cells[0], [bx, bz] = cells[cells.length - 1];
+      const ha = this.t.cellAvg(ax, az), hb = this.t.cellAvg(bx, bz);
+      cells.forEach(([x, z], k) => { const i = z * N + x; this.road[i] = type; this.zone[i] = 0; this.tunnelH[i] = ha + (hb - ha) * (k / Math.max(1, cells.length - 1)); });
+      this.spend(p.cost); this.roadsVersion++; this.zonesVersion++; this.computeAccess();
+      return true;
+    }
     for (const [x, z] of cells) {
       const i = z * N + x;
       const b = this.building(x, z);
@@ -168,6 +237,7 @@ export class City {
   }
   /** visual + traffic height of the road surface at a cell (bridges float above water) */
   roadDeck(x: number, z: number): number {
+    if (this.road[z * N + x] === Road.Tunnel) return this.tunnelH[z * N + x];
     if (this.t.isWater(x, z)) {
       // bridge deck: height of the nearest land ends, at least 3 m above water
       return Math.max(WATER_LEVEL + 3.2, this.bridgeEnds(x, z));
@@ -194,12 +264,12 @@ export class City {
     const za = Math.max(0, Math.min(z0, z1)), zb = Math.min(N - 1, Math.max(z0, z1));
     let cells = 0;
     for (let z = za; z <= zb; z++) for (let x = xa; x <= xb; x++) if (this.zoneable(x, z, type)) cells++;
-    const cost = type ? cells * ZONE_COST : 0;
+    const cost = type ? this.price(cells * ZONE_COST) : 0;
     return { cells, cost, reason: cells === 0 ? (type ? 'Zonen nur bis 4 Felder neben Straßen' : '') : this.canAfford(cost) ? '' : 'Nicht genug Geld' };
   }
   zoneable(x: number, z: number, type: number): boolean {
     const i = z * N + x;
-    if (this.road[i] || this.t.isWater(x, z)) return false;
+    if (this.road[i] || this.t.isWater(x, z) || !this.ownedCell(x, z)) return false;
     const b = this.building(x, z);
     if (b && b.kind === 'svc') return false;
     if (this.zone[i] === type) return false;
@@ -228,11 +298,12 @@ export class City {
     const s = SVC[id];
     const w = rot % 2 ? s.d : s.w, d = rot % 2 ? s.w : s.d;
     const bx = x - Math.floor((w - 1) / 2), bz = z - Math.floor((d - 1) / 2);
-    const res = { ok: false, reason: '', cost: s.cost, x: bx, z: bz, w, d, rot };
+    const res = { ok: false, reason: '', cost: this.price(s.cost), x: bx, z: bz, w, d, rot };
     if (!this.svcUnlocked(id)) { res.reason = `Freigeschaltet ab ${s.unlock} Einwohnern`; return res; }
     let minH = 1e9, maxH = -1e9, road = false, water = false;
     for (let zz = bz; zz < bz + d; zz++) for (let xx = bx; xx < bx + w; xx++) {
       if (!this.inside(xx, zz)) { res.reason = 'Außerhalb der Karte'; return res; }
+      if (!this.ownedCell(xx, zz)) { res.reason = 'Grundstück gehört dir nicht – erst kaufen'; return res; }
       const i = zz * N + xx;
       if (this.road[i]) { res.reason = 'Straße im Weg'; return res; }
       const b = this.building(xx, zz); if (b && b.kind === 'svc') { res.reason = 'Gebäude im Weg'; return res; }
@@ -250,7 +321,7 @@ export class City {
     if (maxH - minH > 10) { res.reason = 'Gelände zu steil'; return res; }
     if (s.needsRoad && !road) { res.reason = 'Braucht Anschluss an eine Straße'; return res; }
     if (s.needsWater && !water) { res.reason = 'Muss direkt am Ufer stehen'; return res; }
-    if (!this.canAfford(s.cost)) { res.reason = 'Nicht genug Geld'; return res; }
+    if (!this.canAfford(res.cost)) { res.reason = 'Nicht genug Geld'; return res; }
     res.ok = true; return res;
   }
   placeService(id: string, x: number, z: number, rot: number): Building | null {
@@ -272,6 +343,32 @@ export class City {
     return b;
   }
 
+  /** roundabout: ring of 8 road cells around a green island */
+  roundaboutPlan(cx: number, cz: number, type: number): { cells: [number, number][]; cost: number; reason: string } {
+    const cells: [number, number][] = [];
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (dx || dz) cells.push([cx + dx, cz + dz]);
+    if (!this.inside(cx - 1, cz - 1) || !this.inside(cx + 1, cz + 1)) return { cells, cost: 0, reason: 'Außerhalb der Karte' };
+    const ib = this.building(cx, cz);
+    if (this.road[cz * N + cx] && !(ib && ib.svc === 'island')) { /* replacing a junction is fine */ }
+    if (this.t.isWater(cx, cz) || (ib && ib.kind === 'svc' && ib.svc !== 'island')) return { cells, cost: 0, reason: 'Mitte nicht frei' };
+    const plan = this.roadPlan(cells, type);
+    const cost = plan.cost + this.price(SVC.island.cost);
+    return { cells, cost, reason: plan.ok ? (this.canAfford(cost) ? '' : 'Nicht genug Geld') : plan.reason };
+  }
+  placeRoundabout(cx: number, cz: number, type: number): boolean {
+    const p = this.roundaboutPlan(cx, cz, type);
+    if (p.reason) return false;
+    this.buildRoad(p.cells, type);
+    const i = cz * N + cx;
+    if (this.road[i]) { this.road[i] = 0; this.roadsVersion++; }
+    const ib = this.building(cx, cz); if (ib) this.removeBuilding(ib);
+    this.zone[i] = 0;
+    this.addBuilding({ kind: 'svc', type: 0, svc: 'island', x: cx, z: cz, w: 1, d: 1, rot: 0, level: 1, cap: 0 });
+    this.spend(this.price(SVC.island.cost));
+    this.computeAccess();
+    return true;
+  }
+
   addBuilding(o: Pick<Building, 'kind' | 'type' | 'svc' | 'x' | 'z' | 'w' | 'd' | 'rot' | 'level' | 'cap'>): Building {
     let id = this.buildings.indexOf(null);
     if (id < 0) { id = this.buildings.length; this.buildings.push(null); }
@@ -290,13 +387,13 @@ export class City {
 
   // ------------------------------------------------------------------ props (free placement)
   placeProp(type: string, wx: number, wz: number, rot: number): boolean {
-    const p = PROP[type]; if (!p || !this.canAfford(p.cost)) return false;
+    const p = PROP[type]; if (!p || !this.canAfford(this.price(p.cost))) return false;
     const cx = Math.floor(wx / CELL), cz = Math.floor(wz / CELL);
-    if (!this.inside(cx, cz) || this.t.isWater(cx, cz)) return false;
+    if (!this.inside(cx, cz) || this.t.isWater(cx, cz) || !this.ownedCell(cx, cz)) return false;
     const b = this.building(cx, cz); if (b && b.kind === 'zone' && b.type !== Zone.Farm) return false;
     if (this.road[cz * N + cx] && type !== 'lamp') return false;
     this.props.push({ id: this.nextProp++, type, x: wx, z: wz, rot });
-    this.spend(p.cost); this.propsVersion++;
+    this.spend(this.price(p.cost)); this.propsVersion++;
     return true;
   }
 
@@ -314,7 +411,7 @@ export class City {
 
   // ------------------------------------------------------------------ bulldozer
   bulldozeCell(x: number, z: number): string {
-    if (!this.inside(x, z)) return '';
+    if (!this.inside(x, z) || !this.ownedCell(x, z)) return '';
     const i = z * N + x;
     const b = this.building(x, z);
     if (b) {

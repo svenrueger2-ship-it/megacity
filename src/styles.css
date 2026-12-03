@@ -214,3 +214,60 @@ input[type=range] { accent-color: var(--ac); width: 140px; }
 .wncard { width: min(560px, 92vw); max-height: 86vh; display: flex; flex-direction: column; background: rgba(12,18,28,.96); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
 .wncard h2 { display: flex; gap: 10px; align-items: center; margin: 0 0 10px; } .wncard h2 .ic { color: var(--ac2); }
 .wnbody { overflow-y: auto; font-size: 13.5px; } .wnbody h3 { margin: 10px 0 4px; font-size: 15px; } .wnbody li { margin: 4px 0; color: #cbd5e1; }
+
+/* ---------------------------------------------------------------- menu 0.3: living showcase */
+#menu::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, transparent 45%, rgba(2,6,14,.55) 100%); }
+#menu > * { position: relative; }
+.logo b { background: linear-gradient(100deg, #fff 0%, #fff 40%, #a5f3fc 50%, #fff 60%, #fff 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: mshine 6s ease-in-out infinite; filter: drop-shadow(0 4px 18px rgba(34,211,238,.35)); }
+.logo b em { color: var(--ac); -webkit-text-fill-color: var(--ac); }
+@keyframes mshine { 0%, 60% { background-position: 100% 0; } 100% { background-position: -150% 0; } }
+.logo { animation: mdrop .8s cubic-bezier(.2,.9,.3,1.2) both; }
+.mbtn { animation: mslide .55s cubic-bezier(.2,.9,.3,1) both; transition: transform .15s, border-color .15s, background .15s; }
+.mbtn:nth-child(1) { animation-delay: .15s; } .mbtn:nth-child(2) { animation-delay: .23s; } .mbtn:nth-child(3) { animation-delay: .31s; } .mbtn:nth-child(4) { animation-delay: .39s; }
+.mbtn:hover:not(:disabled) { transform: translateX(6px); }
+.mbtn.primary { box-shadow: 0 0 0 0 rgba(34,211,238,.5); animation: mslide .55s cubic-bezier(.2,.9,.3,1) both, mpulse 2.6s 1s infinite; }
+.mright { animation: mslideR .6s .2s cubic-bezier(.2,.9,.3,1) both; }
+@keyframes mdrop { from { opacity: 0; transform: translateY(-24px); } }
+@keyframes mslide { from { opacity: 0; transform: translateX(-40px); } }
+@keyframes mslideR { from { opacity: 0; transform: translateX(40px); } }
+@keyframes mpulse { 0% { box-shadow: 0 0 0 0 rgba(34,211,238,.45); } 70% { box-shadow: 0 0 0 14px rgba(34,211,238,0); } 100% { box-shadow: 0 0 0 0 rgba(34,211,238,0); } }
+@keyframes mrise { from { opacity: 0; transform: translateY(26px); } }
+.mshow { align-self: stretch; width: 100%; display: flex; flex-direction: column; justify-content: space-between; align-items: center; }
+.mlive { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 999px; background: rgba(8,14,24,.7); border: 1px solid var(--line); backdrop-filter: blur(10px); animation: mdrop .7s .3s both; font-size: 13px; }
+.mlive i { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 10px #ef4444; animation: mblink 1.4s infinite; }
+.mlive span { text-transform: uppercase; letter-spacing: .14em; font-size: 11px; color: #fca5a5; font-weight: 700; }
+.mlive small { color: var(--mu); font-variant-numeric: tabular-nums; }
+@keyframes mblink { 50% { opacity: .25; } }
+.mfeat { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; width: min(860px, 100%); }
+.feat { padding: 14px; border-radius: 14px; background: rgba(8,14,24,.72); border: 1px solid var(--line); backdrop-filter: blur(12px); animation: mrise .6s cubic-bezier(.2,.9,.3,1) both; transition: transform .2s, border-color .2s; }
+.feat:hover { transform: translateY(-4px); border-color: rgba(34,211,238,.5); }
+.feat .ic { color: var(--ac); }
+.feat b { display: block; margin: 6px 0 3px; font-size: 14px; } .feat small { color: var(--mu); font-size: 11.5px; line-height: 1.35; display: block; }
+.mcard { animation: mrise .4s cubic-bezier(.2,.9,.3,1) both; }
+@media (max-height: 560px), (max-width: 900px) { .mfeat { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } .feat { padding: 8px 10px; } .feat small { display: none; } .mlive { font-size: 11px; padding: 5px 10px; } }
+
+/* ---------------------------------------------------------------- 0.3: UI animations */
+#hud.enter .topbar { animation: hdrop .6s .9s cubic-bezier(.2,.9,.3,1.1) both; }
+#hud.enter .leftbar { animation: hleft .55s 1.1s cubic-bezier(.2,.9,.3,1) both; }
+#hud.enter .camctl { animation: hright .55s 1.2s cubic-bezier(.2,.9,.3,1) both; }
+#hud.enter .tray { animation: htray .6s 1.25s cubic-bezier(.2,.9,.3,1.1) both; }
+@keyframes hdrop { from { opacity: 0; transform: translateY(-30px); } }
+@keyframes hleft { from { opacity: 0; transform: translateX(-60px); } }
+@keyframes hright { from { opacity: 0; transform: translateX(60px); } }
+@keyframes htray { from { opacity: 0; transform: translate(-50%, 50px); } }
+.panel { animation: hpanel .28s cubic-bezier(.2,.9,.3,1); }
+@keyframes hpanel { from { opacity: 0; transform: translateX(24px) scale(.98); } }
+.card { transition: transform .15s, background .15s, border-color .15s; animation: hcard .3s cubic-bezier(.2,.9,.3,1.3) both; }
+.card:nth-child(2) { animation-delay: .03s; } .card:nth-child(3) { animation-delay: .06s; } .card:nth-child(4) { animation-delay: .09s; } .card:nth-child(5) { animation-delay: .12s; } .card:nth-child(n+6) { animation-delay: .15s; }
+.card:hover { transform: translateY(-3px); }
+.card.on .ic { animation: hbob 1.6s ease-in-out infinite; }
+@keyframes hcard { from { opacity: 0; transform: translateY(14px) scale(.9); } }
+@keyframes hbob { 50% { transform: translateY(-3px); } }
+.leftbar button { transition: transform .15s, background .15s; } .leftbar button:active, .card:active, .mbtn:active, .ib:active { transform: scale(.94); }
+.stat span { display: inline-block; transition: color .3s; }
+.stat span.bump { animation: hbump .5s; }
+@keyframes hbump { 30% { transform: scale(1.18); color: var(--ac); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; } }
+@media (max-width: 1500px) { .mfeat { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(520px, 100%); } .feat { padding: 10px 12px; } }
+.mlive { white-space: nowrap; max-width: 100%; overflow: hidden; }
+@media (max-width: 1500px) { .mlive span { display: none; } }

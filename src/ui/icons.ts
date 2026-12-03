@@ -1,6 +1,21 @@
 // Minimal stroke icon set (24×24), drawn for MEGACITY.
 
 const P: Record<string, string> = {
+  ferris: '<circle cx="12" cy="10" r="7"/><path d="M12 3v14M5 10h14M7 5l10 10M17 5 7 15M8 21l4-11 4 11"/>',
+  plot: '<path d="M3 3h18v18H3z"/><path d="M3 12h18M12 3v18" stroke-dasharray="2 2"/><path d="M14 14h5v5h-5z" fill="currentColor"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  tunnel: '<path d="M3 20v-8a9 9 0 0 1 18 0v8"/><path d="M7 20v-7a5 5 0 0 1 10 0v7M12 14v2M12 18v2"/>',
+  bike: '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-8h5l3 8M10 8l2 8M13 5h3"/>',
+  walk: '<circle cx="13" cy="4" r="2"/><path d="M11 21l2-6-3-3 1-5 3 3 3 1M7 12l3-5M10 15l-3 6"/>',
+  roundabout: '<circle cx="12" cy="12" r="4"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/><path d="M15 7l1.5-1.5M9 17l-1.5 1.5"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  recycle: '<path d="M7 19H4l3-5M17 19h3l-3-5M12 4l-2 3 2 3M7 14l2-3M17 14l-2-3M9 19h6"/>',
+  sewage: '<path d="M4 12c2-2 4-2 6 0s4 2 6 0 4-2 4-2M4 17c2-2 4-2 6 0s4 2 6 0 4-2 4-2"/><path d="M12 3v5"/>',
+  grad: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5M22 9v6"/>',
+  hospital: '<path d="M4 21V5h16v16M10 9h4M12 7v4M9 21v-4h6v4"/>',
+  pool: '<path d="M2 17c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M7 14V5a2 2 0 0 1 4 0M13 14V5a2 2 0 0 1 4 0M7 9h6"/>',
+  coal: '<path d="M3 21V11l5 3V11l5 3V7h3v14z"/><path d="M18 21V4h3v17"/><path d="M19 2c1-1 2 0 1 1"/>',
+  policy: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h4"/>',
   road: '<path d="M8 3 5 21M16 3l3 18M12 4v3M12 10v3M12 16v3"/>',
   zone: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>',
   power: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',

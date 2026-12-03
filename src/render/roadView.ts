@@ -8,6 +8,7 @@ import { Geo, glowMaterial } from './geo';
 
 const TS = 128;          // tile size px
 const PX = TS / CELL;    // px per metre
+const TYPES = 7, ROWS = TYPES * 2; // 16 masks per type, 8 tiles per row
 
 function drawTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, type: number, mask: number) {
   const con = (d: number) => (mask >> d) & 1;
@@ -31,7 +32,27 @@ function drawTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, type: n
   const noise = (alpha: number) => {
     for (let i = 0; i < 260; i++) { ctx.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${alpha * Math.random()})`; ctx.fillRect(Math.random() * TS, Math.random() * TS, 2, 2); }
   };
-  if (type === 4) { // foot path: transparent around
+  if (type === 6) { // bike path: red asphalt lane with white edge + bike symbols
+    ctx.clearRect(0, 0, TS, TS);
+    arms(1.9, '#8a857b'); arms(2.1, '#b5473a'); noise(0.08);
+    for (let d = 0; d < 4; d++) if (con(d)) { if (d % 2 === 0) dash(4, 4, 4, d === 0 ? 8.5 : -0.5, '#f1f5f9', 0.1, 0.8, 0.8); else dash(4, 4, d === 1 ? 8.5 : -0.5, 4, '#f1f5f9', 0.1, 0.8, 0.8); }
+    if (straightZ || straightX) { // bicycle pictogram
+      ctx.save(); ctx.translate(TS / 2, TS / 2); if (straightX) ctx.rotate(Math.PI / 2);
+      ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 2.2;
+      for (const y of [-11, 11]) { ctx.beginPath(); ctx.arc(0, y, 6.5, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(-5, 0); ctx.lineTo(0, 11); ctx.moveTo(-5, 0); ctx.lineTo(4, -4); ctx.lineTo(0, -11); ctx.moveTo(4, -4); ctx.lineTo(7, -6); ctx.stroke();
+      ctx.restore();
+    }
+  } else if (type === 7) { // pedestrian zone: warm stone paving, pattern band and gutter
+    R(0, 0, CELL, CELL, '#d9c7a7');
+    for (let y = 0; y < CELL; y += 0.5) for (let x = 0; x < CELL; x += 1) {
+      const ox2 = (Math.round(y * 2) % 2) * 0.5, sh = 200 + Math.floor(Math.random() * 30);
+      ctx.fillStyle = `rgb(${sh},${sh - 18},${sh - 46})`; ctx.fillRect((x + ox2) * PX + 0.5, y * PX + 0.5, PX - 1, 0.5 * PX - 1);
+    }
+    if (straightZ) R(3.6, 0, 4.4, 8, '#9c8f7a'); if (straightX) R(0, 3.6, 8, 4.4, '#9c8f7a');
+    if (n >= 3 || n === 0) { ctx.strokeStyle = '#a3917a'; ctx.lineWidth = 0.35 * PX; ctx.beginPath(); ctx.arc(TS / 2, TS / 2, 2.4 * PX, 0, Math.PI * 2); ctx.stroke(); }
+    noise(0.05);
+  } else if (type === 4) { // foot path: transparent around
     ctx.clearRect(0, 0, TS, TS);
     arms(2.4, '#8f8571'); arms(2.7, '#cdbfa3');
     noise(0.12);
@@ -47,7 +68,7 @@ function drawTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, type: n
     if (n === 1 || (n === 2 && !straightX && !straightZ)) for (let d = 0; d < 4; d++) if (con(d)) {
       if (d % 2 === 0) dash(4, 4, 4, d === 0 ? 8 : 0, '#9ca3af', 0.4, 0); else dash(4, 4, d === 1 ? 8 : 0, 4, '#9ca3af', 0.4, 0);
     }
-  } else {
+  } else { // street / avenue / tunnel portal
     const avenue = type === 2;
     const inset = avenue ? 0.7 : 1.5;
     R(0, 0, CELL, CELL, '#b9b4aa');
@@ -76,9 +97,9 @@ function drawTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, type: n
 }
 
 export function roadAtlas(): THREE.Texture {
-  const cv = document.createElement('canvas'); cv.width = cv.height = TS * 8;
+  const cv = document.createElement('canvas'); cv.width = TS * 8; cv.height = TS * ROWS;
   const ctx = cv.getContext('2d')!;
-  for (let type = 1; type <= 4; type++) for (let m = 0; m < 16; m++) {
+  for (let type = 1; type <= TYPES; type++) for (let m = 0; m < 16; m++) {
     const k = (type - 1) * 16 + m; drawTile(ctx, (k % 8) * TS, Math.floor(k / 8) * TS, type, m);
   }
   const t = new THREE.CanvasTexture(cv); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
@@ -86,9 +107,13 @@ export function roadAtlas(): THREE.Texture {
   return t;
 }
 
+const grp = (r: number) => r === 4 || r === 6 ? 1 : 0;
+
 export class RoadView {
   group = new THREE.Group();
   mesh: THREE.Mesh; bridges: THREE.Mesh; lamps: THREE.InstancedMesh;
+  /** tunnel cells that are underground (cars there are hidden) */
+  hiddenCells = new Uint8Array(N * N);
   private ver = -1; private terrainVer = -1;
   constructor(public c: City) {
     const mat = new THREE.MeshStandardMaterial({ map: roadAtlas(), roughness: 0.9, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -106,7 +131,7 @@ export class RoadView {
       const nx = x + DIRS[d][0], nz = z + DIRS[d][1];
       if (!c.inside(nx, nz)) continue;
       const o = c.road[nz * N + nx];
-      if (o && ((o === 4) === (r === 4))) m |= 1 << d; // paths connect to paths, roads to roads
+      if (o && (grp(o) === grp(r) || o === 7 || r === 7)) m |= 1 << d; // paths connect to paths, roads to roads; plazas merge with both
     }
     return m;
   }
@@ -118,12 +143,22 @@ export class RoadView {
     const bg = new Geo();
     const m4 = new THREE.Matrix4(); let lampN = 0;
     for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
-      const r = c.road[z * N + x]; if (!r) continue;
-      const mask = this.mask(x, z), k = (r - 1) * 16 + mask;
-      const u0 = (k % 8) / 8, v0 = Math.floor(k / 8) / 8, du = 1 / 8;
-      const e = 0.5 / (TS * 8); // avoid bleeding
+      const r = c.road[z * N + x]; if (!r) { this.hiddenCells[z * N + x] = 0; continue; }
+      const mask = this.mask(x, z);
+      // tunnels: only the portals at both ends are visible, the rest runs under the terrain
+      let portalDir = -1;
+      if (r === 5) {
+        const ti = z * N + x, under = t.hv(x, z) + 0.6 > c.tunnelH[ti] + 4.5 || t.hv(x + 1, z + 1) + 0.6 > c.tunnelH[ti] + 4.5;
+        for (let d = 0; d < 4; d++) { const nx = x + DIRS[d][0], nz = z + DIRS[d][1]; if (c.inside(nx, nz) && c.road[nz * N + nx] && c.road[nz * N + nx] !== 5) portalDir = d; }
+        this.hiddenCells[ti] = portalDir < 0 && under ? 1 : 0;
+        if (portalDir < 0) { if (!under) this.tunnelCover(bg, x, z, mask); continue; }
+      } else this.hiddenCells[z * N + x] = 0;
+      const k = (r - 1) * 16 + mask;
+      const u0 = (k % 8) / 8, v0 = Math.floor(k / 8) / ROWS, du = 1 / 8, dv = 1 / ROWS;
+      const e = 0.5 / (TS * 8), ev = 0.5 / (TS * ROWS); // avoid bleeding
       const water = t.isWater(x, z);
-      const hs = water ? [0, 0, 0, 0].map(() => c.roadDeck(x, z)) : [t.hv(x, z), t.hv(x + 1, z), t.hv(x + 1, z + 1), t.hv(x, z + 1)].map((h) => h + 0.1);
+      const hs = water || r === 5 ? [0, 0, 0, 0].map(() => c.roadDeck(x, z) + (r === 5 ? 0.1 : 0)) : [t.hv(x, z), t.hv(x + 1, z), t.hv(x + 1, z + 1), t.hv(x, z + 1)].map((h) => h + 0.1);
+      if (r === 5) this.portal(bg, x, z, portalDir, hs[0]);
       if (!water) { // bridge head: corners touching a bridge take the deck height
         const corners = [[0, 0], [1, 0], [1, 1], [0, 1]];
         corners.forEach(([cx, cz], ci) => {
@@ -136,7 +171,7 @@ export class RoadView {
       const b = pos.length / 3;
       const X0 = x * CELL, X1 = X0 + CELL, Z0 = z * CELL, Z1 = Z0 + CELL;
       pos.push(X0, hs[0], Z0, X1, hs[1], Z0, X1, hs[2], Z1, X0, hs[3], Z1);
-      uv.push(u0 + e, v0 + e, u0 + du - e, v0 + e, u0 + du - e, v0 + du - e, u0 + e, v0 + du - e);
+      uv.push(u0 + e, v0 + ev, u0 + du - e, v0 + ev, u0 + du - e, v0 + dv - ev, u0 + e, v0 + dv - ev);
       nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
       idx.push(b, b + 3, b + 2, b, b + 2, b + 1);
       if (water) {
@@ -167,5 +202,36 @@ export class RoadView {
     this.mesh.geometry.dispose(); this.mesh.geometry = g;
     this.bridges.geometry.dispose(); this.bridges.geometry = bg.build();
     this.lamps.count = lampN; this.lamps.instanceMatrix.needsUpdate = true;
+  }
+  /** concrete portal frame where a tunnel enters the hill; d = direction of the open side */
+  private portal(g: Geo, x: number, z: number, d: number, h: number) {
+    const cx = x * CELL + CELL / 2, cz = z * CELL + CELL / 2;
+    const ox = -DIRS[d][0], oz = -DIRS[d][1];          // into the hill
+    const px = cx + ox * (CELL / 2 - 0.6), pz = cz + oz * (CELL / 2 - 0.6);
+    const along = ox !== 0;                            // road runs along x
+    const W = CELL + 1.2;
+    if (along) {
+      g.box(px, h, cz - W / 2 + 0.6, 1.2, 6.2, 1.2, 0xa8a29e); g.box(px, h, cz + W / 2 - 0.6, 1.2, 6.2, 1.2, 0xa8a29e);
+      g.box(px, h + 5.4, cz, 1.4, 2.2, W, 0xb8b2a8); g.box(px + ox * 1.2, h - 0.5, cz, 1.2, 8, W + 2, 0x6b6560);
+      g.box(px - ox * 0.75, h + 5.9, cz, 0.15, 0.6, 3.4, 0x1d4ed8, { glow: 0.5 });
+      g.box(px + ox * 0.6, h, cz, 0.4, 5.3, CELL - 0.4, 0x111111);
+    } else {
+      g.box(cx - W / 2 + 0.6, h, pz, 1.2, 6.2, 1.2, 0xa8a29e); g.box(cx + W / 2 - 0.6, h, pz, 1.2, 6.2, 1.2, 0xa8a29e);
+      g.box(cx, h + 5.4, pz, W, 2.2, 1.4, 0xb8b2a8); g.box(cx, h - 0.5, pz + oz * 1.2, W + 2, 8, 1.2, 0x6b6560);
+      g.box(cx, h + 5.9, pz - oz * 0.75, 3.4, 0.6, 0.15, 0x1d4ed8, { glow: 0.5 });
+      g.box(cx, h, pz + oz * 0.6, CELL - 0.4, 5.3, 0.4, 0x111111);
+    }
+    for (const s of [-1, 1]) { // tunnel lights
+      const lx = along ? px - ox * 0.7 : cx + s * (CELL / 2 - 0.4), lz = along ? cz + s * (CELL / 2 - 0.4) : pz - oz * 0.7;
+      g.box(lx, h + 4.4, lz, 0.3, 0.3, 0.3, 0xffe8a3, { glow: 1 });
+    }
+  }
+  /** short tunnel section that is not deep under the terrain: a covered concrete gallery */
+  private tunnelCover(g: Geo, x: number, z: number, mask: number) {
+    const cx = x * CELL + CELL / 2, cz = z * CELL + CELL / 2, h = this.c.tunnelH[z * N + x];
+    const along = (mask & 0b1010) !== 0;
+    if (along) { g.box(cx, h, cz - CELL / 2 + 0.4, CELL, 5.6, 0.8, 0x9c968c); g.box(cx, h, cz + CELL / 2 - 0.4, CELL, 5.6, 0.8, 0x9c968c); }
+    else { g.box(cx - CELL / 2 + 0.4, h, cz, 0.8, 5.6, CELL, 0x9c968c); g.box(cx + CELL / 2 - 0.4, h, cz, 0.8, 5.6, CELL, 0x9c968c); }
+    g.box(cx, h + 5.6, cz, CELL + 0.4, 0.8, CELL + 0.4, 0x7f9a5a);
   }
 }

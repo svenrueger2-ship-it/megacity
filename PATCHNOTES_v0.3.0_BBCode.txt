@@ -1,0 +1,57 @@
+[size=150][b]PROJECT MEGACITY – Patch 0.3.0 „Wachsende Metropole“[/b][/size]
+[i]03.12.2026[/i]
+
+
+[size=125][b][color=#22d3ee]Neu[/color][/b][/size]
+
+[b]Hauptmenü[/b]
+[list]
+[*]Im Hintergrund lebt jetzt eine [b]komplette Vorzeige-Stadt[/b] mit Hochhäusern, Verkehr, Bürgern und Tag-Nacht-Wechsel – nachts mit [b]Feuerwerk[/b]
+[*]Kinoreife Kamerafahrt, animiertes Logo, [b]Live-Anzeige[/b] (Stadtname, Einwohner, Uhrzeit) und Feature-Kacheln
+[*]Beim Spielstart fliegt die Kamera aus großer Höhe in die Stadt, die Bedienleisten fahren ein
+[/list]
+
+
+[b]Firmen mit Namen[/b]
+[list]
+[*]Jeder Laden, jede Fabrik, jedes Büro und jeder Freizeitbetrieb hat einen [b]generierten Firmennamen[/b] – z. B. „Brauerei Hartmann“, „Nordlicht Software AG“, „Café Seeblick“, „Kranich Motoren AG“
+[*]Auch Dienste heißen passend (z. B. „Goethe-Gymnasium“, „Universität Neustadt“)
+[*]Bürger arbeiten dort mit [b]passenden Berufen[/b] (Barista, Brauer:in, Kranführer:in, Programmierer:in …)
+[/list]
+
+
+[b]Animationen[/b]
+[list]
+[*]Neubauten [b]wachsen aus einem Baugerüst[/b], große Gebäude mit [b]Baukran[/b] und Schweißfunken
+[*][b]Staubwolken[/b] beim Bau und Abriss
+[*][b]Rauch und Dampf[/b] aus Fabrikschornsteinen, Kraftwerken, Kühltürmen und der Müllverbrennung
+[*][b]Springbrunnen[/b], Wasserrutsche, [b]Vogelschwärme[/b] am Tag
+[*][b]Flugwarnlichter[/b] auf Hochhäusern, [b]Neon-Blinklichter[/b] an Freizeitbauten
+[*][b]Feuerwerk[/b] bei jedem Meilenstein
+[*]Animierte Zähler für Geld und Einwohner, sanft einblendende Fenster und Bau-Karten
+[/list]
+
+
+[b]Phase 2 & 3: Stadt und Wirtschaft[/b]
+[list]
+[*]Neue Zone [b]Freizeit[/b] (Hotels, Restaurants, Kinos, Entertainment) – lockt [b]Touristen[/b] an
+[*]Neue Straßen: [b]Tunnel[/b] durch Berge, [b]Radwege[/b], [b]Fußgängerzonen[/b]; [b]Kreisverkehr[/b] per Tipp auf eine Kreuzung
+[*][b]Grundstücke:[/b] Karriere startet mit einem kleinen Gebiet, angrenzende Grundstücke werden dazugekauft
+[*]Neue Versorgung: Kohlekraftwerk, Wasserwerk, [b]Kläranlage[/b], [b]Mülldeponie[/b], Recyclinghof, [b]Müllverbrennung[/b] (liefert Strom)
+[*]Neue Dienste: [b]Krankenhaus[/b], [b]Gymnasium[/b], [b]Universität[/b], [b]Freibad[/b] – alle mit eigenen 3D-Modellen
+[*]Bürger haben [b]Bildung[/b], [b]Einkommensschicht[/b] und [b]8 Bedürfnisse[/b] (Wohnen, Arbeit, Sicherheit, Gesundheit, Bildung, Freizeit, Einkaufen, Umwelt)
+[*]Wirtschaft: [b]Inflation[/b], Preis- und Lohnindex, [b]Grundstückspreise[/b], Immobilienmarkt, [b]Aufschwung und Krise[/b], Tourismus-Einnahmen
+[*][b]Verordnungen:[/b] Energiesparen, Wassersparen, Recyclingpflicht, Höhenbegrenzung, Grüne Industrie, Tourismuswerbung, Mittelstandsförderung, Gesundheitsvorsorge
+[*][b]Rückgängig[/b] per Knopf oder Strg+Z (letzte 12 Aktionen)
+[/list]
+
+
+[size=125][b][color=#22d3ee]Geändert[/color][/b][/size]
+[list]
+[*]Kleine Städte unter 400 Einwohnern brauchen noch keine Kläranlage und Müllabfuhr
+[*][b]Entf[/b] bleibt die Taste zum Entfernen von Objekten unter der Maus
+[/list]
+
+
+[size=125][b][color=#22d3ee]Hinweis[/color][/b][/size]
+Das Update kommt automatisch per Live-Update – Android- und Windows-App müssen nicht neu installiert werden.

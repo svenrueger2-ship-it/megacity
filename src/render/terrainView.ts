@@ -2,18 +2,28 @@
 // and an animated water surface whose colour follows the real water depth.
 
 import * as THREE from 'three';
-import { N, VN, CELL, WATER_LEVEL, WORLD } from '../config';
+import { N, VN, CELL, WATER_LEVEL, WORLD, PLOTS, PLOT_CELLS } from '../config';
 import { Terrain } from '../world/terrain';
 import { hash01, clamp, smoothstep } from '../core/rng';
 
 const CH = 32;            // cells per chunk side
 const NC = N / CH;        // chunks per side
 
+const ownedTex = new THREE.DataTexture(new Uint8Array(PLOTS * PLOTS * 4).fill(255), PLOTS, PLOTS, THREE.RGBAFormat);
+ownedTex.magFilter = THREE.NearestFilter; ownedTex.minFilter = THREE.NearestFilter; ownedTex.needsUpdate = true;
 export const terrainUniforms = {
   uCursor: { value: new THREE.Vector3(-1e5, 0, -1e5) },
   uGrid: { value: 0 },
   uGridR: { value: 90 },
+  uOwned: { value: ownedTex },
+  uPlotTool: { value: 0 },
 };
+/** land plots that are not owned are shown darker (hatched) */
+export function setOwnedPlots(owned: Uint8Array) {
+  const d = ownedTex.image.data as Uint8Array;
+  for (let i = 0; i < owned.length; i++) d[i * 4] = owned[i] ? 255 : 0;
+  ownedTex.needsUpdate = true;
+}
 
 function detailTexture(): THREE.Texture {
   const s = 256, cv = document.createElement('canvas'); cv.width = cv.height = s;
@@ -53,8 +63,19 @@ export class TerrainView {
       Object.assign(sh.uniforms, terrainUniforms);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform vec3 uCursor;\nuniform float uGrid;\nuniform float uGridR;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform vec3 uCursor;\nuniform float uGrid;\nuniform float uGridR;\nuniform sampler2D uOwned;\nuniform float uPlotTool;')
         .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec2 pc = vWPos.xz / ${(PLOT_CELLS * CELL).toFixed(1)};
+          float own = texture2D(uOwned, (floor(pc) + 0.5) / ${PLOTS.toFixed(1)}).r;
+          vec2 fe = abs(fract(pc) - 0.5);
+          float edge = smoothstep(0.485, 0.5, max(fe.x, fe.y));
+          if (own < 0.5) {
+            float hatch = step(0.5, fract((vWPos.x + vWPos.z) / 14.0));
+            diffuseColor.rgb *= 0.62 - hatch * 0.06 * (1.0 + uPlotTool);
+          }
+          diffuseColor.rgb = mix(diffuseColor.rgb, uPlotTool > 0.5 ? vec3(0.13, 0.83, 0.93) : vec3(1.0), edge * (0.18 + uPlotTool * 0.5));
+        }
         if (uGrid > 0.5) {
           vec2 gp = vWPos.xz / ${CELL.toFixed(1)};
           vec2 gl = abs(fract(gp) - 0.5);

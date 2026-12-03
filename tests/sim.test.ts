@@ -9,7 +9,7 @@ const t0 = performance.now();
 const t = new Terrain();
 t.generate(4242, 'flach');
 const c = new City(t); const sim = new Sim(c); const tr = new Traffic(c);
-c.money = 200000;
+c.money = 200000; c.owned.fill(1); c.plotsVersion++;
 // find a dry flat area near the centre
 let ox = 100, oz = 100;
 for (let r = 0; r < 60; r++) { let ok = true; for (let z = 0; z < 30 && ok; z++) for (let x = 0; x < 30; x++) if (t.isWater(ox + x, oz + z) || t.slope(ox + x, oz + z) > 6) { ok = false; break; } if (ok) break; ox = 60 + ((r * 37) % 120); oz = 60 + ((r * 53) % 120); }
@@ -22,6 +22,7 @@ let placed = 0;
 for (let z = oz - 6; z < oz + 36 && placed < 4; z += 2) { const b = c.placeService('wind', ox - 3, z, 0); if (b) placed++; }
 // water: towers
 let w = 0; for (let z = oz - 6; z < oz + 36 && w < 4; z += 2) if (c.placeService('tower', ox - 6, z, 0)) w++;
+for (let z = oz; z < oz + 30; z += 3) if (c.placeService('landfill', ox + 32, z, 0)) break;
 console.log('Windräder', placed, 'Wassertürme', w, 'Geld', Math.round(c.money));
 let lastPop = 0;
 for (let d = 0; d < 720; d++) {
@@ -40,3 +41,9 @@ const lv = [0, 0, 0, 0]; let ab = 0; for (const b of c.buildings) if (b && b.kin
 console.log('Stufen', lv, 'verlassen', ab, 'Notizen:', c.notices.slice(-6).map((n) => n.text));
 if (lastPop < 300) throw new Error("FEHLER: Stadt wächst nicht");
 console.log('OK in', (performance.now() - t0).toFixed(0), 'ms');
+
+// generated company names
+import { businessName } from '../src/city/names.ts';
+const named = c.buildings.filter((b) => b && b.kind === 'zone' && b.type !== 1).slice(0, 6).map((b) => businessName(b!, 'Teststadt'));
+console.log('Firmen:', named.join(' | '));
+if (named.some((n) => !n || n.includes('undefined'))) throw new Error('FEHLER: Firmenname');

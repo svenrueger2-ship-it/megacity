@@ -95,7 +95,7 @@ export class Traffic {
         const nx = x + DIRS[d][0], nz = z + DIRS[d][1];
         if (!c.inside(nx, nz)) continue;
         const ni = nz * N + nx, rt = c.road[ni];
-        if (walk ? (!rt || rt === 3) : !c.isCarRoad(nx, nz)) continue;
+        if (walk ? (!rt || rt === 3 || rt === 5) : !c.isCarRoad(nx, nz)) continue;
         const r = ROADS[rt];
         const cost = walk ? gc + 1 : gc + 13 / r.speed + Math.min(4, this.load[ni] / (r.capacity * 2));
         if (st[ni] === sn && g[ni] <= cost) continue;
@@ -159,7 +159,7 @@ export class Traffic {
     car.x = x - tz * lane; car.z = z + tx * lane;
     car.yaw = Math.atan2(tx, tz);
     const ix = p[k] % N, iz = (p[k] / N) | 0;
-    car.y = (this.c.t.isWater(ix, iz) ? this.c.roadDeck(ix, iz) : this.c.t.heightAt(car.x, car.z) + 0.1) + 0.02;
+    car.y = (this.c.t.isWater(ix, iz) || this.c.road[iz * N + ix] === 5 ? this.c.roadDeck(ix, iz) : this.c.t.heightAt(car.x, car.z) + 0.1) + 0.02;
   }
 
   /** dt: real seconds × game speed */

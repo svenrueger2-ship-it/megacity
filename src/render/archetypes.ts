@@ -291,6 +291,7 @@ function barn(g: Geo, v: number) {
 // ------------------------------------------------------------------ services
 function svcModel(g: Geo, id: string, v: number) {
   const s = SVC[id], W = s.w * S, D = s.d * S;
+  if (svcModel2(g, id, v)) return;
   switch (id) {
     case 'wind':
       g.cyl(0, 0, 0, 1.2, 0.6, 0xd1d5db, 12, 0xd1d5db);
@@ -962,6 +963,7 @@ export function buildArchetype(key: string, hi = true): THREE.BufferGeometry {
     else if (type === Zone.Ind) L(IND1, IND2, IND3)(g, v);
     else if (type === Zone.Office) officeShape(g, v, level);
     else if (type === Zone.Farm) (level === 0 ? farmField : barn)(g, v);
+    else if (type === Zone.Leisure) L(LEI1, LEI2, LEI3)(g, v);
   } else if (kind === 's') svcModel(g, a, +(b || 0));
   return g.build();
 }
@@ -984,4 +986,254 @@ export function rotorGeometry(): THREE.BufferGeometry {
 export function zoneKey(type: number, level: number, variant: number): string {
   if (type === Zone.Farm) return `z_${type}_${variant === 1 ? 1 : 0}_${variant % 3}`;
   return `z_${type}_${level}_${variant % VARIANTS}`;
+}
+
+// ================================================================== v0.3: new services & leisure zone
+function coalPlant(g: Geo, W: number, D: number) {
+  g.ground(0, 0.03, 0, W - 0.4, D - 0.4, 0x8d8a82);
+  plinth(g, -4, 3, 11, 12, 0x6b6964);
+  g.box(-4, 0.45, 3, 11, 11, 12, 0x7c7f86, { top: 0x3f3f46 }); grid(g, -4, 3, 11, 12, 0.45, 3, 3.5, GLASS, 0x9ca3af, 2.6, 0.6, 5);
+  g.box(-4, 11.45, 3, 6, 4, 8, 0x6b7280, { top: 0x374151 });
+  for (const [x, z] of [[5.5, -5.5], [5.5, 4.5]]) { // cooling towers (hyperboloid)
+    g.cyl(x, 0, z, 4.2, 6, 0xd6d3d1, 20, 0xd6d3d1, 3.2); g.cyl(x, 6, z, 3.2, 6, 0xd6d3d1, 20, 0x57534e, 3.5);
+    if (g.hi) { g.cyl(x, 11.6, z, 3.55, 0.5, 0xb91c1c, 20, 0x57534e, 3.55); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; g.box(x + Math.cos(a) * 4.1, 0, z + Math.sin(a) * 4.1, 0.4, 1.4, 0.4, 0x9ca3af); } }
+  }
+  g.cyl(-8.5, 0, -6.5, 1.1, 30, 0xe5e7eb, 12, 0x1f2937, 0.7); for (const y of [10, 20, 28]) g.cyl(-8.5, y, -6.5, 0.95 - y * 0.008, 0.8, 0xe63946, 12, 0xe63946, 0.95 - y * 0.008);
+  for (let k = 0; k < 5; k++) g.blob(-1 + k * 1.6, 0, -8 + (k % 2), 1.4, 1.2, 0x27272a); // coal heaps
+  if (g.hi) { g.box(-3, 6, -4.5, 0.6, 0.6, 9, 0x9ca3af); g.quad([-3, 0.4, -9], [-2.4, 0.4, -9], [-2.4, 6.6, -4], [-3, 6.6, -4], 0x52525b); }
+  fence(g, W - 0.6, D - 0.6, 4, 0x9ca3af);
+}
+function waterworks(g: Geo, W: number, D: number) {
+  g.ground(0, 0.03, 0, W - 0.4, D - 0.4, 0x9fc07a);
+  plinth(g, -3.5, -3, 7, 6); g.box(-3.5, 0.45, -3, 7, 5, 6, 0xe0f2fe, { top: 0x1d4ed8 }); g.gable(-3.5, 5.45, -3, 7, 6, 1.6, 0x1e40af, 0xe0f2fe);
+  grid(g, -3.5, -3, 7, 6, 0.45, 1, 4.6, GLASS, TRIM, 1.8, 0.6, 2);
+  for (const [x, z] of [[3.5, -3.5], [3.5, 3.5], [-3.5, 4]]) { g.cyl(x, 0, z, 2.8, 1.2, 0xb9ae9c, 18, 0xb9ae9c); g.cyl(x, 0.2, z, 2.5, 1.05, 0x38bdf8, 18, 0x3fb7e8); if (g.hi) g.box(x, 1.25, z, 5, 0.12, 0.25, 0x9ca3af); }
+  if (g.hi) { g.box(0, 0.6, 0, 0.5, 0.5, 8, 0x64748b); g.cyl(-6.5, 0, 6.5, 0.12, 6, 0x9ca3af); g.box(-6.0, 5.4, 6.5, 1, 0.6, 0.05, 0x1d4ed8); }
+}
+function sewagePlant(g: Geo, W: number, D: number) {
+  g.ground(0, 0.03, 0, W - 0.4, D - 0.4, 0xa3b18a);
+  for (const [x, z] of [[-7, -2.5], [0, -2.5], [7, -2.5]]) { g.cyl(x, 0, z, 3.2, 1.4, 0xc9c5bd, 20, 0xc9c5bd); g.cyl(x, 0.3, z, 2.9, 1.15, 0x6b8f71, 20, 0x7a9a6a); if (g.hi) { g.box(x, 1.5, z, 6, 0.15, 0.3, 0x9ca3af); g.cyl(x, 1.5, z, 0.3, 0.8, 0x6b7280); } }
+  plinth(g, -4, 4.2, 9, 3.8); g.box(-4, 0.45, 4.2, 9, 3.6, 3.8, 0xe7e5e4, { top: 0x57534e }); grid(g, -4, 4.2, 9, 3.8, 0.45, 1, 3.4, GLASS, TRIM, 2, 0.6, 8);
+  g.cyl(5.5, 0, 4.4, 2, 6, 0x84cc16, 16, 0x4d7c0f, 1.4); // digester
+  if (g.hi) g.cone(5.5, 6, 4.4, 1.4, 1, 0x4d7c0f, 16);
+  fence(g, W - 0.6, D - 0.6, 4, 0x9ca3af);
+}
+function landfill(g: Geo, W: number, D: number) {
+  g.ground(0, 0.03, 0, W - 0.4, D - 0.4, 0x8b7d5b);
+  const cols = [0x6b7280, 0x8d6e4f, 0x9ca3af, 0x57534e, 0x78716c, 0xa8a29e];
+  for (let k = 0; k < 14; k++) { const a = k * 2.4, r = 2 + (k % 5) * 1.6; g.blob(Math.cos(a) * r - 1, 0, Math.sin(a) * r, 2.4 + (k % 3) * 0.7, 2.6 + (k % 4) * 0.8, cols[k % 6]); }
+  if (g.hi) for (let k = 0; k < 18; k++) g.box(-6 + (k * 3.7) % 12, 1 + (k % 3), -6 + (k * 5.3) % 12, 0.6, 0.4, 0.5, [0xe63946, 0x1d7cd6, 0xffd166, 0x2a9d47][k % 4]);
+  g.box(8, 0, 8, 4, 3, 4, 0xf1f5f9, { top: 0x6b7280 }); g.box(5.5, 0, 6, 1.8, 1.6, 3, 0xfacc15); g.box(5.5, 1.6, 5.2, 1.6, 1.0, 1.2, 0xfacc15);
+  fence(g, W - 0.6, D - 0.6, 3, 0x6b7280);
+}
+function recyclingCenter(g: Geo, W: number, D: number) {
+  g.ground(0, 0.03, 0, W - 0.4, D - 0.4, 0x9ca3af);
+  plinth(g, -2, -2.5, 11, 9); g.box(-2, 0.45, -2.5, 11, 6, 9, 0x2a9d47, { top: 0x14532d });
+  for (let k = 0; k < 3; k++) g.facadeQuad(-2, -2.5, 11, 9, 0, -4.5 + k * 3.4, -2.3 + k * 3.4, 0.45, 4, 0.05, 0x374151, 0.2);
+  g.facadeBox(-2, -2.5, 11, 9, 0, 0, 4.6, 6, 1.1, 0.1, 0xffffff, 0.6);
+  for (let k = 0; k < 4; k++) g.box(-6 + k * 2.8, 0, 5.8, 2.4, 1.6, 2.6, [0x1d7cd6, 0xffd166, 0x16a34a, 0x9ca3af][k]);
+  if (g.hi) { g.box(6.0, 0, -4, 2.4, 3.2, 6, 0xd1d5db); g.quad([4.8, 3.2, -1], [7.2, 3.2, -1], [7.2, 7, -6], [4.8, 7, -6], 0x6b7280); }
+}
+function incinerator(g: Geo, W: number, D: number) {
+  g.ground(0, 0.03, 0, W - 0.4, D - 0.4, 0xa8a29e);
+  plinth(g, -1, 0, 11, 11, 0x78716c);
+  g.box(-1, 0.45, 0, 11, 9, 11, [0x0ea5e9, 0xf97316, 0x64748b][0], { top: 0x1f2937 });
+  for (let f = 0; f < 3; f++) g.facadeQuad(-1, 0, 11, 11, 0, -5, 5, 1.2 + f * 2.8, 1.5 + f * 2.8, 0.05, 0xffffff, 0);
+  g.facadeQuad(-1, 0, 11, 11, 1, -4.5, 4.5, 3, 7.5, 0.05, GLASS2, 0.9);
+  g.cyl(5.8, 0, -5.8, 1.2, 28, 0xe5e7eb, 14, 0x111827, 0.8); g.cyl(5.8, 25, -5.8, 0.85, 1.2, 0x0ea5e9, 14, 0x111827, 0.85);
+  if (g.hi) { g.box(-1, 9.45, 0, 4, 2, 4, 0x9ca3af); g.box(4, 0, 6.5, 3, 3, 2, 0x374151); }
+}
+function hospital(g: Geo, W: number, D: number, v: number) {
+  g.ground(0, 0.03, 0, W - 0.4, D - 0.4, 0xd6d0c4);
+  plinth(g, 0, -3, 18, 9); g.tower(0, 0.45, -3, 18, 9, 3, 3.4, 0xffffff, GLASS, { top: 0x6b7280, seed: v + 3, glowP: 0.7 });
+  plinth(g, -4, -2, 8, 8); g.tower(-4, 0.45, -2, 8, 8, 8, 3.4, 0xf8fafc, 0x7cc3e8, { top: 0x6b7280, seed: v + 5, bands: true, glowP: 0.75 });
+  const top = 0.75 + 8 * 3.4;
+  g.cyl(-4, top, -2, 3, 0.15, 0x4b5563, 18, 0x4b5563); g.box(-4, top + 0.16, -2, 0.6, 0.02, 2.6, 0xffffff); g.box(-4.9, top + 0.16, -2, 0.25, 0.02, 2.6, 0xffffff); g.box(-3.1, top + 0.16, -2, 0.25, 0.02, 2.6, 0xffffff);
+  g.box(-4, top - 5, 2.2, 3, 0.8, 0.2, 0xe63946, { glow: 1 }); g.box(-4, top - 6.1, 2.2, 0.8, 3, 0.2, 0xe63946, { glow: 1 });
+  g.box(4.5, 0, 5.5, 6, 3.2, 3, 0xe63946, { top: 0xffffff }); g.facadeQuad(4.5, 5.5, 6, 3, 0, -2.5, 2.5, 0.2, 2.8, 0.05, 0xf1f5f9, 0.6);
+  if (g.hi) { for (const x of [2.5, 6.5]) g.box(x, 0, 9.3, 2, 2.3, 4.6, 0xffffff); tree(g, -9, 9, 1); tree(g, 9.5, -9, 1); }
+}
+function highschool(g: Geo, W: number, D: number, v: number) {
+  g.ground(0, 0.03, 0, W - 0.4, D - 0.4, 0xd6d0c4);
+  plinth(g, -2, -2, 18, 7); g.tower(-2, 0.45, -2, 18, 7, 3, 3.4, [0xb5563c, 0xfff3b0, 0xe2e8f0][v % 3], GLASS, { top: 0x4b5563, seed: v + 9, glowP: 0.6 });
+  g.facadeBox(-2, -2, 18, 7, 0, 0, 0.45, 4, 10.5, 0.6, 0xf8fafc); g.box(-2, 10.9, -2, 3, 1.2, 3, 0xe09f3e);
+  if (g.hi) { g.cyl(-2, 12.1, -2, 0.8, 0.3, 0xffffff, 12, 0x1f2937); g.ground(5, 0.05, 4.8, 9, 5, 0xc8553d); g.ground(5, 0.06, 4.8, 7, 3.4, 0x4caf3c); g.box(1, 0, 4.8, 0.15, 2, 2.2, 0xffffff); g.box(9, 0, 4.8, 0.15, 2, 2.2, 0xffffff); tree(g, -10, 5, 1); }
+}
+function university(g: Geo, W: number, D: number, v: number) {
+  g.ground(0, 0.03, 0, W - 0.4, D - 0.4, 0x7cc24e);
+  g.ground(0, 0.05, 2, 6, D - 2, 0xead9b0); g.ground(0, 0.05, 1, W - 2, 3, 0xead9b0);
+  plinth(g, 0, -7, 16, 7); g.box(0, 0.45, -7, 16, 9, 7, 0xf5f0e1, { top: 0x6b7280 }); grid(g, 0, -7, 16, 7, 0.45, 2, 4.2, GLASS, TRIM, 1.8, 0.6, v);
+  for (let k = 0; k < 6; k++) g.cyl(-5 + k * 2, 0.45, -3.2, 0.35, 7, 0xffffff, 10);
+  g.quad([-7, 9.45, -3], [7, 9.45, -3], [0, 12.5, -3], [0, 12.5, -3], 0xf5f0e1); g.box(0, 9.45, -5, 14.4, 0.4, 4.5, 0xe5e0d1);
+  g.cyl(0, 9.45, -8, 2.6, 2, 0xf5f0e1, 16, 0xf5f0e1); g.cyl(0, 11.45, -8, 2.4, 3, 0x2f7f9e, 16, 0x2f7f9e, 0.3);
+  for (const sx of [-12, 12]) { plinth(g, sx, 2, 7, 12); g.tower(sx, 0.45, 2, 7, 12, 3, 3.6, 0xb5563c, GLASS, { top: 0x4b5563, seed: v + sx, glowP: 0.6 }); }
+  if (g.hi) { for (const [x, z] of [[-4, 6], [4, 6], [-4, 9], [4, 9]]) tree(g, x, z, 1.1); g.cyl(0, 0, 8, 1.2, 0.6, 0xd6d3d1, 12, 0x7dd3fc); }
+}
+function outdoorPool(g: Geo, W: number, D: number) {
+  g.ground(0, 0.03, 0, W - 0.4, D - 0.4, 0x7cc24e);
+  g.ground(-2, 0.05, -1, 15, 10, 0xe7e5e4);
+  g.box(-2, 0, -1, 13, 0.12, 8, 0xe0f2fe); g.ground(-2, 0.14, -1, 12.4, 7.4, 0x38bdf8, 0.15);
+  if (g.hi) for (let k = 1; k < 5; k++) g.ground(-2, 0.15, -4.7 + k * 1.5, 12.4, 0.08, 0xffffff);
+  g.ground(6.5, 0.14, 6, 4, 4, 0x7dd3fc, 0.15); g.box(6.5, 0, 6, 4.4, 0.1, 4.4, 0xe0f2fe);
+  // slide tower
+  g.box(7, 0, -6, 2, 7, 2, 0xf97316); g.box(7, 7, -6, 2.4, 0.3, 2.4, 0xfacc15);
+  for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 1.5, y = 7 - k * 0.68; g.box(7 + Math.cos(a) * 2.2 - 0.4, y, -6 + Math.sin(a) * 2.2 + 0.4 * k / 10 + 1.4 * k / 10, 1.2, 0.3, 1.2, 0x06b6d4); }
+  for (let k = 0; k < 6; k++) { const x = -9 + k * 2.6; g.box(x, 0.05, 7.5, 0.8, 0.12, 1.8, [0xef476f, 0xffd166, 0x06d6a0, 0x118ab2][k % 4]); if (g.hi && k % 2 === 0) { g.cyl(x + 1.3, 0, 7.5, 0.05, 2.2, 0x9ca3af); g.cone(x + 1.3, 2.0, 7.5, 1.2, 0.5, [0xef476f, 0xffd166][k % 4 ? 1 : 0], 10); } }
+  g.box(-8, 0, -8, 6, 3, 2.6, 0xfff1d6, { top: 0x2a9d8f });
+  fence(g, W - 0.6, D - 0.6, 3, 0x2a9d8f);
+}
+function island(g: Geo) {
+  g.cyl(0, 0, 0, 3.4, 0.35, 0xd1d5db, 20, 0x7cc24e);
+  if (g.hi) for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; g.blob(Math.cos(a) * 2.2, 0.35, Math.sin(a) * 2.2, 0.35, 0.4, FLOWERS[k % FLOWERS.length]); }
+  tree(g, 0, 0, 1.1);
+}
+function svcModel2(g: Geo, id: string, v: number): boolean {
+  const s = SVC[id], W = s.w * S, D = s.d * S;
+  switch (id) {
+    case 'coal': coalPlant(g, W, D); return true;
+    case 'waterworks': waterworks(g, W, D); return true;
+    case 'sewage': sewagePlant(g, W, D); return true;
+    case 'landfill': landfill(g, W, D); return true;
+    case 'recycling': recyclingCenter(g, W, D); return true;
+    case 'incinerator': incinerator(g, W, D); return true;
+    case 'hospital': hospital(g, W, D, v); return true;
+    case 'highschool': highschool(g, W, D, v); return true;
+    case 'university': university(g, W, D, v); return true;
+    case 'pool': outdoorPool(g, W, D); return true;
+    case 'island': island(g); return true;
+  }
+  return false;
+}
+
+// ---------- leisure zone (Freizeit)
+function beerGarden(g: Geo, v: number) {
+  lawn(g, 0x8bc34a); g.box(-2.2, 0, -2.2, 3.4, 3, 3.2, WOOD, { top: 0x7f1d1d }); g.gable(-2.2, 3, -2.2, 3.4, 3.2, 1.3, 0x7f1d1d, WOOD);
+  for (let k = 0; k < 4; k++) { const x = -1.8 + (k % 2) * 3.6, z = 1.4 + Math.floor(k / 2) * 2.2; g.box(x + 1, 0.7, z, 2.2, 0.1, 0.7, WOOD); if (g.hi) { g.box(x + 1, 0.4, z - 0.6, 2.2, 0.08, 0.3, WOOD); g.box(x + 1, 0.4, z + 0.6, 2.2, 0.08, 0.3, WOOD); g.box(x + 1, 0, z, 0.1, 0.7, 0.1, WOOD); } }
+  tree(g, 2.4, -2.2, 1.2); if (g.hi) for (let k = 0; k < 6; k++) g.blob(-3.6 + k * 1.4, 3.6, 3.6, 0.12, 0.12, [0xfff3c4, 0xffd166][k % 2]);
+  void v;
+}
+function minigolf(g: Geo, v: number) {
+  lawn(g, 0x6cc644);
+  for (let k = 0; k < 4; k++) { const x = -2.2 + (k % 2) * 4.2, z = -2.2 + Math.floor(k / 2) * 4.2; g.box(x, 0, z, 3.4, 0.25, 1.2, 0xe5e7eb); g.ground(x, 0.27, z, 3.1, 0.9, 0x16a34a); if (g.hi) { g.cyl(x + 1.2, 0.27, z, 0.12, 0.02, 0x111827, 8); g.box(x + 1.2, 0.27, z, 0.04, 1, 0.04, 0xffffff); g.box(x + 1.35, 0.95, z, 0.3, 0.2, 0.02, [0xe63946, 0xffd166, 0x1d7cd6, 0xf97316][k]); } }
+  g.box(0, 0, 0, 1.6, 1.8, 1.6, 0xffd166, { top: 0xe63946 }); if (g.hi) g.cone(0, 1.8, 0, 1.3, 1.2, 0xe63946, 8);
+  void v;
+}
+function iceCream(g: Geo, v: number) {
+  pave(g, 0xf5e6d3); plinth(g, 0, -1.5, 5, 4);
+  const c = [0xffc8dd, 0xbde0fe, 0xfff3b0][v % 3];
+  g.box(0, 0.45, -1.5, 5, 3.2, 4, c, { top: 0xffffff }); g.facadeQuad(0, -1.5, 5, 4, 0, -2, 2, 0.9, 2.8, 0.05, GLASS2, 1);
+  for (let k = 0; k < 5; k++) g.facadeQuad(0, -1.5, 5, 4, 0, -2.5 + k, -2 + k, 3.0, 3.65, 0.25, k % 2 ? 0xffffff : 0xef476f, 0);
+  g.cone(2.4, 3.65, 1.0, 0.5, -1.6, 0xd4a373, 8); g.blob(2.4, 3.7, 1.0, 0.55, 0.7, 0xffc8dd);
+  for (const x of [-2.4, 0, 2.4]) { g.cyl(x, 0, 2.8, 0.45, 0.75, 0xffffff, 10); if (g.hi) { g.cyl(x, 0, 2.8, 0.05, 2.2, 0x9ca3af); g.cone(x, 2.0, 2.8, 1.1, 0.5, [0xef476f, 0x06d6a0, 0xffd166][(x + 3) % 3 | 0], 10); } }
+}
+function playground(g: Geo, v: number) {
+  lawn(g, 0x7cc24e); g.ground(0, 0.05, 0, 6.8, 6.8, 0xe9c46a);
+  g.box(-2, 0, -2, 1.8, 2.2, 1.8, 0xe63946); g.pyramid(-2, 2.2, -2, 1.8, 1.8, 1, 0x1d7cd6);
+  g.quad([-1.1, 1.8, -1.6], [-1.1, 1.8, -2.4], [1.6, 0.1, -2.4], [1.6, 0.1, -1.6], 0xffd166);
+  for (const x of [1.2, 3.0]) g.box(x, 0, 1.5, 0.12, 2.4, 0.12, 0x1d7cd6); g.box(2.1, 2.4, 1.5, 2, 0.12, 0.12, 0x1d7cd6);
+  if (g.hi) { for (const x of [1.7, 2.5]) { g.box(x, 0.6, 1.5, 0.5, 0.06, 0.25, 0x111827); g.box(x, 0.66, 1.5, 0.02, 1.7, 0.02, 0x6b7280); } g.cyl(-2, 0, 2.2, 1.1, 0.3, 0xf4e1c1, 12); tree(g, 3, -3, 1); }
+  void v;
+}
+function bowling(g: Geo, v: number) {
+  pave(g); plinth(g, 0, -0.8, 7, 5.4); g.box(0, 0.45, -0.8, 7, 5.5, 5.4, [0x6d28d9, 0x1d4ed8, 0xbe185d][v % 3], { top: 0x1f2937 });
+  g.facadeQuad(0, -0.8, 7, 5.4, 0, -3, 3, 0.45, 2.8, 0.05, GLASS2, 1);
+  g.box(2.4, 6, 2.2, 0.25, 3.5, 0.25, 0x9ca3af); g.cyl(2.4, 8.4, 2.4, 0.55, 2.2, 0xffffff, 10, 0xffffff, 0.3, 0.5); g.cyl(2.4, 9.4, 2.4, 0.42, 0.3, 0xe63946, 10, 0xe63946, 0.42, 0.8);
+  g.facadeBox(0, -0.8, 7, 5.4, 0, -1, 3.4, 4, 1.2, 0.15, 0xfacc15, 0.9);
+}
+function carousel(g: Geo, v: number) {
+  lawn(g, 0x6cc644); g.ground(0, 0.05, 0, 7.4, 7.4, 0xead9b0);
+  g.cyl(0, 0, 0, 3.4, 0.4, 0xb45309, 16, 0xfef3c7);
+  g.cyl(0, 0.4, 0, 0.5, 3.6, 0xfacc15, 10);
+  g.cyl(0, 4.0, 0, 3.6, 0.6, [0xe63946, 0x1d7cd6, 0x7c3aed][v % 3], 16, 0xffffff); g.cone(0, 4.6, 0, 3.7, 1.6, [0xe63946, 0x1d7cd6, 0x7c3aed][v % 3], 16);
+  if (g.hi) for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; g.box(Math.cos(a) * 3.6, 4.1, Math.sin(a) * 3.6, 0.15, 0.15, 0.15, 0xfff3c4, { glow: 1 }); }
+}
+function climbingHall(g: Geo, v: number) {
+  pave(g); plinth(g, 0, -0.5, 7, 6);
+  g.box(0, 0.45, -0.5, 7, 9, 6, 0x334155, { top: 0x1f2937 });
+  g.facadeQuad(0, -0.5, 7, 6, 0, -3.3, 3.3, 0.8, 9.2, 0.05, 0x64748b, 0);
+  for (let k = 0; k < 30; k++) g.facadeBox(0, -0.5, 7, 6, 0, -3 + (k * 1.37) % 6, 1 + (k * 2.71) % 8, 0.25, 0.25, 0.15, [0xef476f, 0xffd166, 0x06d6a0, 0x118ab2, 0xf97316][k % 5]);
+  g.facadeQuad(0, -0.5, 7, 6, 1, -2.5, 2.5, 1, 7, 0.05, GLASS2, 0.9); void v;
+}
+function arcadeHall(g: Geo, v: number) {
+  pave(g, 0x374151); plinth(g, 0, -0.6, 7, 5.6, 0x1f2937);
+  g.box(0, 0.45, -0.6, 7, 6.5, 5.6, 0x111827, { top: 0x000000 });
+  for (let k = 0; k < 4; k++) g.facadeQuad(0, -0.6, 7, 5.6, 0, -3.3, 3.3, 1 + k * 1.5, 1.15 + k * 1.5, 0.05, [0xf72585, 0x4cc9f0, 0x7209b7, 0x4361ee][(k + v) % 4], 1);
+  g.facadeQuad(0, -0.6, 7, 5.6, 0, -1.4, 1.4, 0.45, 2.8, 0.06, GLASS2, 1);
+  g.facadeBox(0, -0.6, 7, 5.6, 0, 0, 5.6, 5, 1.2, 0.2, 0xf72585, 1);
+}
+function ferrisBase(g: Geo, v: number) {
+  lawn(g, 0x6cc644); g.ground(0, 0.05, 0, 7.4, 7.4, 0xead9b0);
+  for (const z of [-0.9, 0.9]) { g.quad([-2.8, 0, z], [-2.5, 0, z], [0.15, 5.4, z], [-0.15, 5.4, z], 0xe5e7eb); g.quad([2.5, 0, z], [2.8, 0, z], [0.15, 5.4, z], [-0.15, 5.4, z], 0xe5e7eb); g.quad([-0.15, 5.4, z], [0.15, 5.4, z], [2.5, 0, z], [2.8, 0, z], 0xe5e7eb); g.quad([-2.8, 0, z], [-0.15, 5.4, z], [0.15, 5.4, z], [-2.5, 0, z], 0xe5e7eb); }
+  g.box(0, 0, 3.2, 2.4, 1.6, 1.2, [0xe63946, 0x1d7cd6][v % 2], { top: 0xffffff });
+}
+function arena(g: Geo, v: number) {
+  pave(g, 0xd6d0c4);
+  g.cyl(0, 0, 0, 3.9, 4.5, 0xe5e7eb, 24, 0x9ca3af, 3.6);
+  g.cyl(0, 0.2, 0, 3.0, 4.4, 0x4caf3c, 24, 0x4caf3c, 3.0);
+  for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; g.box(Math.cos(a) * 3.8, 0, Math.sin(a) * 3.8, 0.25, 5.5, 0.25, 0x9ca3af); }
+  g.cyl(0, 5.2, 0, 4.1, 0.5, [0xe63946, 0x1d7cd6, 0x16a34a][v % 3], 24, [0xe63946, 0x1d7cd6, 0x16a34a][v % 3], 4.1, 0.4);
+  if (g.hi) for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + 0.78; g.box(Math.cos(a) * 3.8, 5.7, Math.sin(a) * 3.8, 0.3, 2.5, 0.3, 0x9ca3af); g.box(Math.cos(a) * 3.8, 8.2, Math.sin(a) * 3.8, 0.9, 0.6, 0.3, 0xf8fafc, { glow: 1 }); }
+}
+function slideTower(g: Geo, v: number) {
+  lawn(g, 0x6cc644); g.ground(0, 0.05, 0, 7.4, 7.4, 0xe0f2fe);
+  g.ground(1.2, 0.08, 1.2, 4.6, 4.6, 0x38bdf8, 0.2);
+  g.box(-2.6, 0, -2.6, 1.8, 12, 1.8, 0xf97316); g.box(-2.6, 12, -2.6, 2.4, 0.3, 2.4, 0xfacc15); g.pyramid(-2.6, 13.6, -2.6, 2.2, 2.2, 1.2, 0xe63946);
+  for (const c of [0x06b6d4, 0xa855f7]) for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2.2 + (c === 0x06b6d4 ? 0 : 2), r = 2.0 - k * 0.05, y = 11.8 - k * 0.72; g.box(-2.6 + Math.cos(a) * r + k * 0.18, y, -2.6 + Math.sin(a) * r + k * 0.18, 1.0, 0.3, 1.0, c); }
+  void v;
+}
+function casinoTower(g: Geo, v: number) {
+  pave(g, 0x1f2937); plinth(g, 0, 0, 7.2, 7.2, 0x111827);
+  const fl = 12 + (v % 3) * 3;
+  g.tower(0, 0.45, 0, 6.2, 6.2, fl, 3.3, 0x1f2937, 0xfbbf24, { top: 0x111827, seed: v + 7, bands: true, glowP: 0.85 });
+  const y = 0.75 + fl * 3.3; g.cyl(0, y, 0, 2.8, 2.2, 0xfbbf24, 16, 0xfef3c7, 2.0, 0.9); g.cyl(0, y + 2.2, 0, 0.12, 5, 0xe5e7eb);
+  g.facadeBox(0, 0, 6.2, 6.2, 0, 0, 3.6, 5, 1.2, 0.3, 0xf72585, 1);
+}
+const LEI1 = [beerGarden, minigolf, iceCream, playground];
+const LEI2 = [bowling, carousel, climbingHall, arcadeHall];
+const LEI3 = [ferrisBase, arena, slideTower, casinoTower];
+/** names of the leisure designs, same order as the lists (used by city/names.ts) */
+export const LEISURE_KINDS = [['Biergarten', 'Minigolf', 'Eisdiele', 'Spielplatz'], ['Bowlingcenter', 'Karussell', 'Kletterhalle', 'Spielhalle'], ['Riesenrad', 'Arena', 'Rutschenturm', 'Casino']];
+
+/** animated parts of an archetype (spinning rotors, wheels, carousels) in local coordinates */
+export interface Spinner { kind: 'rotor' | 'wheel' | 'carousel'; x: number; y: number; z: number }
+export function spinnersOf(key: string): Spinner[] {
+  const [kind, a, b, c] = key.split('_');
+  if (kind === 's' && a === 'wind') return [{ kind: 'rotor', x: 0, y: 30.2, z: 1.75 }];
+  if (kind === 'z' && +a === Zone.Leisure) {
+    const level = +b, v = +c;
+    if (level === 3 && v % LEI3.length === 0) return [{ kind: 'wheel', x: 0, y: 5.4, z: 0 }];
+    if (level === 2 && v % LEI2.length === 1) return [{ kind: 'carousel', x: 0, y: 0.4, z: 0 }];
+  }
+  return [];
+}
+/** Ferris wheel (rotates around local z axis), radius 8.6 */
+export function wheelGeometry(): THREE.BufferGeometry {
+  const g = new Geo(), R = 8.4, n = 24;
+  for (let i = 0; i < n; i++) {
+    const a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2;
+    for (const z of [-0.7, 0.7]) {
+      const p = (a: number, r: number, dz = 0) => [Math.cos(a) * r, Math.sin(a) * r, z + dz];
+      g.quad(p(a0, R - 0.25), p(a1, R - 0.25), p(a1, R + 0.25), p(a0, R + 0.25), 0xf8fafc, 0); g.quad(p(a0, R + 0.25), p(a1, R + 0.25), p(a1, R - 0.25), p(a0, R - 0.25), 0xf8fafc, 0);
+      if (i % 2 === 0) { const s0 = p(a0, 0.3), s1 = p(a0, R); g.quad([s0[0], s0[1], z - 0.07], [s1[0], s1[1], z - 0.07], [s1[0], s1[1], z + 0.07], [s0[0], s0[1], z + 0.07], 0xe5e7eb); g.quad([s0[0] - 0.07, s0[1], z], [s1[0] - 0.07, s1[1], z], [s1[0] + 0.07, s1[1], z], [s0[0] + 0.07, s0[1], z], 0xe5e7eb); }
+    }
+    g.box(Math.cos(a0) * R, Math.sin(a0) * R - 0.1, 0, 0.2, 0.2, 1.5, 0xfff3c4, { glow: 1 });
+  }
+  g.cyl(0, 0, -0.9, 0.6, 1.8, 0x9ca3af, 10);
+  return g.build(false);
+}
+export function gondolaGeometry(): THREE.BufferGeometry {
+  const g = new Geo(); g.box(0, -1.4, 0, 1.2, 1.1, 1.0, 0xffffff, { top: 0xffffff }); g.box(0, -0.35, 0, 1.3, 0.15, 1.1, 0xffffff); g.box(0, -0.3, 0, 0.08, 0.3, 0.08, 0x6b7280);
+  g.facadeQuad(0, 0, 1.2, 1.0, 0, -0.45, 0.45, -1.2, -0.6, 0.02, GLASS2, 0.6);
+  return g.build(false);
+}
+/** carousel top (rotates around y) with horses */
+export function carouselGeometry(): THREE.BufferGeometry {
+  const g = new Geo();
+  for (let k = 0; k < 8; k++) {
+    const a = k / 8 * Math.PI * 2, x = Math.cos(a) * 2.5, z = Math.sin(a) * 2.5, y = 0.6 + (k % 2) * 0.35;
+    g.box(x, 0, z, 0.08, 3.6, 0.08, 0xfacc15);
+    const c = [0xffffff, 0x8d6e4f, 0x111827, 0xf4a261][k % 4];
+    g.box(x, y, z, 0.5, 0.45, 1.1, c); g.box(x, y + 0.35, z + 0.55, 0.3, 0.6, 0.3, c); g.box(x, y - 0.6, z - 0.35, 0.12, 0.6, 0.12, c); g.box(x, y - 0.6, z + 0.35, 0.12, 0.6, 0.12, c);
+  }
+  return g.build(false);
 }
