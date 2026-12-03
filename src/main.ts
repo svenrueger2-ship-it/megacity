@@ -59,16 +59,19 @@ function startGame() {
 
 async function showMenu() {
   game.menuMode = true; game.cam.orbit = 0.035;
-  if (!game.tv) {
+  const savesP = listSaves(); // ask for the save list first: building the demo town keeps the main thread busy for seconds
+  const fresh = !game.tv;
+  if (fresh) {
     game.newWorld(Math.floor(Math.random() * 1e6), MAP_PRESETS[Math.floor(Math.random() * 4)].id, { name: SHOW_NAMES[Math.floor(Math.random() * SHOW_NAMES.length)], mode: 'sandbox' });
     game.c.tod = 16.5;
-    // the town is built in the background while the menu is already usable
-    buildShowcase(game).then((sc) => { if (sc && game.menuMode) { game.cam.jump(sc.cx, sc.cz, 420); warmPark(game).then(() => { game.sc.fps = 60; if (game.sc.autoRes) game.sc.renderer.setPixelRatio(game.sc.prMax); }); } });
   }
   game.setTool({ kind: 'inspect' }); game.setInfo('');
   hud.root.classList.add('hidden'); hud.panel = ''; hud.renderPanel();
   game.menuDist = 430;
-  const saves = await listSaves();
+  const saves = await savesP.catch(() => [] as SaveMeta[]);
+  if (!game.menuMode) return; // the player already started a game meanwhile
+  // the town is built in the background once the menu is on screen
+  if (fresh) setTimeout(() => buildShowcase(game).then((sc) => { if (sc && game.menuMode) { game.cam.jump(sc.cx, sc.cz, 420); warmPark(game).then(() => { game.sc.fps = 60; if (game.sc.autoRes) game.sc.renderer.setPixelRatio(game.sc.prMax); }); } }), 60);
   const auto = saves.find((s) => s.slot === 'auto');
   menu.innerHTML = `
     <div class="mleft">

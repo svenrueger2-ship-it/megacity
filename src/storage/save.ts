@@ -21,11 +21,16 @@ interface SaveData extends SaveMeta {
   cam: { x: number; z: number; dist: number; yaw: number; pitch: number };
 }
 
+let dbP: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
+  if (!dbP) dbP = openDb().catch((e) => { dbP = null; throw e; });
+  return dbP;
+}
+function openDb(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
     const r = indexedDB.open('megacity', 1);
     r.onupgradeneeded = () => { r.result.createObjectStore('saves'); r.result.createObjectStore('meta'); r.result.createObjectStore('settings'); };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    r.onsuccess = () => { const d = r.result; d.onclose = () => { dbP = null; }; d.onversionchange = () => { d.close(); dbP = null; }; res(d); }; r.onerror = () => rej(r.error);
   });
 }
 async function put(store: string, key: string, v: unknown) {

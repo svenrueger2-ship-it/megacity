@@ -43,6 +43,7 @@ export class Hud {
   private brush = 3;
   private liveAcc = 0; private wxVer = -1;
   onMainMenu: () => void = () => {};
+  private leaving = false;
 
   pu: ParkUi; tu: TransitUi;
   constructor(public g: Game) {
@@ -56,6 +57,9 @@ export class Hud {
         <div class="demand" title="Nachfrage: Wohnen, Gewerbe, Industrie, Büro, Freizeit">
           ${[1, 2, 3, 4, 6].map((z) => `<div class="dbar"><i id="d${z}" style="--c:#${ZONE_COLORS[z].toString(16).padStart(6, '0')}"></i><em>${'RGIBLF'[z - 1]}</em></div>`).join('')}
         </div>
+        <button class="supply" data-p="stats" title="Versorgung: Verbrauch / Leistung – tippen für Details">
+          <span id="sp-p">${icon('power', 16)}<i><b></b></i></span><span id="sp-w">${icon('drop', 16)}<i><b></b></i></span>
+        </button>
         <div class="date"><span id="s-date">1. Januar 2027</span><small id="s-time">08:00 · Winter</small></div>
         <button class="stat wchip" data-p="weather" title="Wetter"><em id="s-wx">☀️</em><div><span id="s-temp">18 °C</span><small id="s-wxn">Sonnig</small></div></button>
         <div class="speeds">
@@ -220,15 +224,23 @@ export class Hud {
     tween($('#s-pop', this.root), st.pop, num);
     $('#s-happy', this.root).textContent = st.happy + ' %';
     $('#s-date', this.root).textContent = c.dateString();
+    let noP = 0, noW = 0;
+    for (const b of c.buildings) if (b && b.kind === 'zone' && !b.abandoned) { if (!b.powered) noP++; if (!b.watered) noW++; }
+    for (const [id, use, cap, unit, short] of [['#sp-p', st.powerUse, st.powerCap, 'MW', noP], ['#sp-w', st.waterUse, st.waterCap, 'm³', noW]] as [string, number, number, string, number][]) {
+      const e = $(id, this.root), r = short ? 2 : cap > 0 ? use / cap : 0;
+      (e.querySelector('b') as HTMLElement).style.width = Math.min(100, r * 100) + '%';
+      e.className = r > 1 ? 'neg' : r > 0.85 ? 'warn' : '';
+      e.title = `${id === '#sp-p' ? 'Strom' : 'Wasser'}: ${Math.round(use)} / ${Math.round(cap)} ${unit}${short ? ` – ${short} Gebäude ohne ${id === '#sp-p' ? 'Strom' : 'Wasser'}!` : ''}`;
+    }
     for (const z of [1, 2, 3, 4, 6]) { const v = st.demand[z]; const e = $('#d' + z, this.root); e.style.height = Math.abs(v) / 2 + '%'; e.classList.toggle('neg', v < 0); }
     this.root.querySelectorAll<HTMLElement>('[data-sp]').forEach((b) => b.classList.toggle('on', +b.dataset.sp! === g.speed));
-    // notices → toasts
+    // notices → toasts (stale ones from fast forward stay in the notices panel only)
     const fresh = c.notices.filter((n) => n.id > this.lastNotice);
-    for (const n of fresh.slice(-3)) { this.toast(n.text, n.kind); if (n.text.startsWith('Meilenstein')) { audio.sfx('chime'); this.g.ov.fireworks(this.g.cam.target.x, this.g.cam.target.z, 8); } }
+    for (const n of fresh.filter((n) => c.day - n.day <= 3 || n.text.startsWith('Meilenstein')).slice(-3)) { this.toast(n.text, n.kind); if (n.text.startsWith('Meilenstein')) { audio.sfx('chime'); this.g.ov.fireworks(this.g.cam.target.x, this.g.cam.target.z, 8); } }
     if (c.notices.length) this.lastNotice = c.notices[c.notices.length - 1].id;
     const badge = $('#nbadge', this.root); badge.textContent = c.notices.filter((n) => c.day - n.day < 30).length ? '•' : '';
     if (this.panel && this.panel !== 'menu' && this.panel !== 'saves') this.renderPanel();
-    if (this.cat === 'zones') this.renderTray();
+    if (this.cat === 'zones') for (const z of [1, 2, 3, 4, 5, 6]) { const e = $<HTMLElement>(`#tray [data-k="z${z}"]:not(.locked) small`, this.root); if (e) e.textContent = `Nachfrage ${st.demand[z]}`; }
   }
   /** called every frame (cheap) */
   tickClock() {
@@ -241,11 +253,16 @@ export class Hud {
 
   toast(text: string, kind: 'info' | 'good' | 'warn' | 'bad' = 'info') {
     if (!text) return;
-    const t = h(`<div class="toast ${kind}">${text}</div>`);
+    const same = [...this.toastBox.children].find((e) => (e as HTMLElement).dataset.t === text && !e.classList.contains('out')) as HTMLElement | undefined;
+    if (same) { const n = (+(same.dataset.n || 1)) + 1; same.dataset.n = String(n); same.dataset.at = String(Date.now()); same.querySelector('em')!.textContent = '×' + n; same.classList.remove('bump'); void same.offsetWidth; same.classList.add('bump'); return; }
+    const t = h(`<div class="toast ${kind}"><span>${text}</span><em></em></div>`);
+    t.dataset.t = text; t.onclick = () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
     this.toastBox.appendChild(t);
     const max = innerHeight < 560 ? 2 : 4;
     while (this.toastBox.children.length > max) this.toastBox.firstElementChild!.remove();
-    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, 4200);
+    t.dataset.at = String(Date.now());
+    const fade = () => { const left = 4200 - (Date.now() - +t.dataset.at!); if (left > 50) { setTimeout(fade, left); return; } t.classList.add('out'); setTimeout(() => t.remove(), 400); };
+    setTimeout(fade, 4200);
   }
 
   // ------------------------------------------------------------------ panels
@@ -311,8 +328,9 @@ export class Hud {
       const res = b.type === Zone.Res;
       const why = b.why.map(([k, v]) => `<div class="why"><span>${k}</span><i style="--w:${Math.min(100, Math.abs(v) * 2)}%" class="${v < 0 ? 'neg' : ''}"></i><b>${v > 0 ? '+' : ''}${v}</b></div>`).join('');
       const name = b.type === Zone.Farm ? (b.variant === 1 ? businessName(b, c.name) : 'Feld') : businessName(b, c.name);
+      const hasSvc = (eff: string) => c.buildings.some((x) => x && x.kind === 'svc' && SVC[x.svc].effect === eff);
       const needs = res && b.needs ? `<h3>Bedürfnisse der Bewohner</h3>${b.needs.map((v, k) => `<div class="meter"><span>${NEED_NAMES[k]}</span><div><i style="width:${v}%" class="${v < 35 ? 'neg' : v < 60 ? 'warn' : ''}"></i></div><b>${v}</b></div>`).join('')}
-        <div class="kv"><span>Bildung</span><b>${EDU_NAMES[b.edu ?? 0]}</b></div><div class="kv"><span>Einkommen</span><b>${CLASS_NAMES[b.wealth ?? 0]}</b></div>` : '';
+        <div class="kv"><span>Bildung</span><b>${EDU_NAMES[Math.max(0, Math.min(EDU_NAMES.length - 1, Math.round(b.edu ?? 0)))]}</b></div><div class="kv"><span>Einkommen</span><b>${CLASS_NAMES[Math.max(0, Math.min(CLASS_NAMES.length - 1, Math.round(b.wealth ?? 0)))]}</b></div>` : '';
       return `<header>${icon(ZONE_ICON[b.type])}<h2>${name}</h2>${close}</header>
         <p class="muted small">${b.type === Zone.Res ? 'Wohngebäude' : businessCategory(b)} · ${ZONE_NAMES[b.type]} · Stufe ${b.level}</p>
         ${b.abandoned ? `<div class="alert bad">Verlassen – wird in ${Math.max(0, 40 - b.abandonDays)} Tagen abgerissen, falls sich nichts bessert</div>` : ''}
@@ -321,7 +339,8 @@ export class Hud {
         <div class="kv"><span>Wasser</span><b class="${b.watered ? 'pos' : 'neg'}">${b.watered ? 'versorgt' : 'fehlt'}</b></div>
         <div class="kv"><span>Grundstückswert</span><b>${Math.round(f.land[i])}</b></div>
         <div class="kv"><span>Zufriedenheit</span><b>${Math.round(b.happy)} %</b></div>
-        <div class="kv"><span>Müll / Abwasser</span><b class="${b.garbage && b.garbage > 0.5 ? 'neg' : 'pos'}">${b.garbage && b.garbage > 0.5 ? 'Müll wird nicht abgeholt' : 'abgeholt'} · ${b.sewered === false ? 'ungeklärt' : 'geklärt'}</b></div>
+        <div class="kv"><span>Müll</span><b class="${(b.garbage || 0) > 60 ? 'neg' : 'pos'}">${(b.garbage || 0) > 60 ? 'wird nicht abgeholt' : hasSvc('garbage') ? 'wird abgeholt' : 'noch kein Bedarf'}</b></div>
+        <div class="kv"><span>Abwasser</span><b class="${b.sewered === false ? 'neg' : 'pos'}">${b.sewered === false ? 'läuft über – Kläranlage fehlt' : hasSvc('sewage') ? 'wird geklärt' : 'noch kein Bedarf'}</b></div>
         ${needs}
         <h3>Warum? – alle Einflüsse</h3>${why || '<p class="muted">Wird am nächsten Tag berechnet.</p>'}
         ${b.level < 3 && b.type !== Zone.Farm ? `<p class="muted small">Nächste Stufe: Zufriedenheit ≥ ${[0, 55, 68][b.level]} %, Grundstückswert ≥ ${[0, 30, 52][b.level]}, Strom + Wasser${b.level === 2 ? ', Feuerwehr' + (res ? ' und Schule' : '') + ' in der Nähe' : ''}.</p>` : ''}
@@ -499,8 +518,16 @@ export class Hud {
       else if (m === 'load') { this.panel = 'saves'; this.renderPanel(); this.renderSlots($('#panel', this.root), 'load'); }
       else if (m === 'wishes') { this.panel = 'wishes'; this.renderPanel(); }
       else if (m === 'update') { platform.checkUpdate(); this.toast('Suche nach Updates …'); }
-      else if (m === 'launcher') { await saveGame(g, 'auto'); platform.quitToLauncher(); }
-      else if (m === 'main') { await saveGame(g, 'auto'); this.panel = ''; this.renderPanel(); this.onMainMenu(); }
+      else if (m === 'launcher' || m === 'main') {
+        if (this.leaving) return;
+        this.leaving = true; g.setSpeed(0);
+        el.querySelectorAll<HTMLButtonElement>('button').forEach((x) => x.disabled = true);
+        b.innerHTML = `${icon('save', 16)} Spiel wird gespeichert …`;
+        try { await saveGame(g, 'auto'); } catch (e) { console.warn('autosave', e); this.toast('Speichern fehlgeschlagen', 'bad'); }
+        this.leaving = false;
+        if (m === 'launcher') { platform.quitToLauncher(); return; }
+        this.panel = ''; this.renderPanel(); this.onMainMenu();
+      }
     });
   }
 

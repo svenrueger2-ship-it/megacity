@@ -112,7 +112,8 @@ input[type=range] { accent-color: var(--ac); width: 140px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tile { background: rgba(255,255,255,.05); border-radius: 10px; padding: 10px; }
 .tile small { display: block; color: var(--mu); font-size: 11.5px; } .tile b { font-size: 19px; font-variant-numeric: tabular-nums; }
-.meter { display: grid; grid-template-columns: 60px 1fr auto; gap: 8px; align-items: center; padding: 4px 0; font-size: 12.5px; }
+.meter { display: grid; grid-template-columns: minmax(78px, 34%) 1fr auto; gap: 8px; align-items: center; padding: 4px 0; font-size: 12.5px; }
+.meter > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meter div { height: 8px; background: rgba(255,255,255,.08); border-radius: 4px; overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--ok); } .meter i.warn { background: var(--warn); } .meter i.neg { background: var(--bad); }
 #chart { width: 100%; height: auto; background: rgba(0,0,0,.2); border-radius: 10px; }
@@ -389,3 +390,41 @@ body.touch .slider input[type=range] { height: 28px; }
   #ng-go { margin-top: 10px; width: 100%; bottom: 0; }
   .mcard { padding-bottom: 10px; }
 }
+
+/* ---------------------------------------------------------------- 0.6.5: modern & practical UI */
+/* supply meters in the top bar: power and water at a glance */
+.supply { display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 6px 10px; border-radius: 10px; min-width: 96px; }
+.supply:hover { background: rgba(255,255,255,.06); }
+.supply > span { display: flex; align-items: center; gap: 6px; color: var(--ok); }
+.supply > span .ic { flex: none; }
+.supply i { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; min-width: 56px; }
+.supply i b { display: block; height: 100%; width: 0; background: currentColor; border-radius: 3px; transition: width .5s; }
+.supply > span.warn { color: var(--warn); }
+.supply > span.neg { color: var(--bad); animation: supblink 1.2s ease-in-out infinite; }
+@keyframes supblink { 50% { opacity: .45; } }
+/* panels: header stays visible while scrolling, so "close" is always one tap away */
+.panel header { position: sticky; top: -14px; z-index: 2; margin: -14px -16px 10px; padding: 12px 16px 10px; background: linear-gradient(var(--bg2) 78%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border-radius: var(--r) var(--r) 0 0; }
+.panel { scrollbar-width: thin; scrollbar-color: rgba(148,163,184,.35) transparent; overscroll-behavior: contain; }
+.panel::-webkit-scrollbar { width: 6px; } .panel::-webkit-scrollbar-thumb { background: rgba(148,163,184,.35); border-radius: 3px; }
+.btn { transition: background .15s, transform .1s; } .btn:active:not(:disabled) { transform: scale(.98); }
+.btn:disabled { cursor: default; }
+/* toasts: tap to dismiss, identical messages are merged (×2, ×3 …) */
+.toast { pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 8px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.toast em { font-style: normal; font-weight: 700; font-size: 11px; color: var(--ac); }
+.toast em:empty { display: none; }
+.toast.bump { animation: tbump .35s; }
+@keyframes tbump { 40% { transform: scale(1.04); } }
+/* keyboard focus visible everywhere (PC) */
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+@media (max-width: 1100px) { .supply { min-width: 80px; } .supply i { min-width: 40px; } }
+@media (max-height: 560px), (max-width: 900px) {
+  .supply { padding: 4px 6px; gap: 4px; min-width: 64px; } .supply i { min-width: 28px; height: 5px; } .supply .ic { width: 13px; height: 13px; }
+  .panel header { top: -10px; margin: -10px -12px 8px; padding: 10px 12px 8px; }
+  /* phone main menu: no cramped feature tiles, compact patch notes */
+  .mfeat { display: none; }
+  .tabbody { font-size: 12px; } .tabbody article h3, .tabbody h3 { font-size: 13.5px; }
+  .mright { padding: 10px; } .tabs button { padding: 5px 10px; font-size: 12px; }
+}
+@media (max-width: 640px) { .supply { display: none; } }
+.date small { white-space: nowrap; }
+@media (max-height: 560px), (max-width: 900px) { .demand { display: none; } .date { padding: 0 6px; } }
