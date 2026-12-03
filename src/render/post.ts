@@ -5,11 +5,16 @@ import * as THREE from 'three';
 
 const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
-const PREFILTER = `uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uThr; varying vec2 vUv;
+// Bright-pass for the bloom chain. It covers the whole footprint of the (smaller) bloom texel and weights every
+// tap by 1/(1+luma) ("Karis average"): single over-bright pixels (window lights, sun glints on water) can no longer
+// pop in and out as the camera moves – before, they blew up into large flickering bloom circles.
+const PREFILTER = `uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uSpan; uniform float uThr; varying vec2 vUv;
+vec3 tap(vec2 o, inout float ws){ vec3 c = min(texture2D(tSrc, vUv + uTexel * o).rgb, vec3(16.0)); float w = 1.0 / (1.0 + max(c.r, max(c.g, c.b))); ws += w; return c * w; }
 void main(){
-  vec3 c = texture2D(tSrc, vUv + uTexel * vec2(-0.5,-0.5)).rgb + texture2D(tSrc, vUv + uTexel * vec2(0.5,-0.5)).rgb
-         + texture2D(tSrc, vUv + uTexel * vec2(-0.5,0.5)).rgb + texture2D(tSrc, vUv + uTexel * vec2(0.5,0.5)).rgb;
-  c *= 0.25;
+  float ws = 0.0; float s = uSpan;
+  vec3 c = tap(vec2(-s,-s), ws) + tap(vec2(s,-s), ws) + tap(vec2(-s,s), ws) + tap(vec2(s,s), ws)
+         + tap(vec2(0.0,-s), ws) + tap(vec2(0.0,s), ws) + tap(vec2(-s,0.0), ws) + tap(vec2(s,0.0), ws) + tap(vec2(0.0), ws);
+  c /= ws;
   float l = max(c.r, max(c.g, c.b));
   float k = clamp(l - uThr, 0.0, 6.0); k = k * k / (k + 0.35);
   gl_FragColor = vec4(c * (k / max(l, 1e-4)), 1.0);
@@ -85,7 +90,7 @@ export class Post {
     this.scene = new THREE.WebGLRenderTarget(1, 1, { type: this.type, samples: 4, depthBuffer: true });
     this.scene.depthTexture = new THREE.DepthTexture(1, 1);
     const mk = (fs: string, u: Record<string, THREE.IUniform>, toneMapped = false) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false, toneMapped });
-    this.mPre = mk(PREFILTER, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThr: { value: 1 } });
+    this.mPre = mk(PREFILTER, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uSpan: { value: 0.5 }, uThr: { value: 1 } });
     this.mDown = mk(DOWN, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.mUp = mk(UP, { tSrc: { value: null }, tAdd: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.mFinal = mk(FINAL, {
@@ -138,7 +143,7 @@ export class Post {
     const bloom = this.opts.bloom && this.down.length > 0;
     if (bloom) {
       const src = this.scene.texture;
-      this.mPre.uniforms.tSrc.value = src; this.mPre.uniforms.uTexel.value.set(1 / this.w, 1 / this.h); this.mPre.uniforms.uThr.value = this.threshold;
+      this.mPre.uniforms.tSrc.value = src; this.mPre.uniforms.uTexel.value.set(1 / this.w, 1 / this.h); this.mPre.uniforms.uSpan.value = Math.max(0.5, this.opts.start / 2 - 0.5); this.mPre.uniforms.uThr.value = this.threshold;
       this.pass(this.mPre, this.down[0]);
       for (let i = 1; i < this.down.length; i++) {
         const s = this.down[i - 1];

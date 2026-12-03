@@ -108,7 +108,7 @@ export class SceneCtx {
   }
 
   /** adaptive resolution: lower the render resolution when frames get slow, raise it again when there is headroom */
-  autoRes = true; prMax = 1; fps = 60; private resT = 0;
+  autoRes = true; prMax = 1; fps = 60; private resT = 0; private shadowS = 0;
   adapt(dt: number) {
     if (dt <= 0 || dt > 0.5) return;
     this.fps += (1 / dt - this.fps) * 0.05;
@@ -173,7 +173,11 @@ export class SceneCtx {
     this.fog.near = (900 + dist * 1.5) * (1 - W.fog * 0.92) * (1 - W.rain * 0.3); this.fog.far = (4200 + dist * 4) * (1 - W.fog * 0.82) * (1 - W.rain * 0.35 - W.snow * 0.3);
     this.renderer.toneMappingExposure = 1.0 + this.night * 0.35;
     // shadow frustum follows the camera target
-    const S = clamp(dist * 0.9, 90, 900);
+    // shadow area in coarse steps with hysteresis: a smoothly zooming camera (main menu) no longer
+    // changes the shadow-map scale every frame, which made all shadow edges crawl and flicker
+    const want = clamp(dist * 0.9, 90, 900);
+    if (want > this.shadowS || want < this.shadowS * 0.75) this.shadowS = Math.min(900, Math.ceil(want / 60) * 60);
+    const S = this.shadowS;
     const sc = this.sun.shadow.camera as THREE.OrthographicCamera;
     sc.left = -S; sc.right = S; sc.top = S; sc.bottom = -S; sc.near = 10; sc.far = 6000; sc.updateProjectionMatrix();
     // snap target to shadow texels to reduce shimmering

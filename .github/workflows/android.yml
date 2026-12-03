@@ -1,12 +1,12 @@
 # Baut die Android-App (APK), signiert mit den Repo-Secrets MEGACITY_KEYSTORE_B64 / MEGACITY_KEYSTORE_PASSWORD
 # und legt sie als MEGACITY-Android.apk ins Release "live" (immer gleicher Download-Link).
-# Neue APK nur nötig, wenn sich android/ ändert – Spielinhalte kommen per Live-Update.
+# Wird bei jedem Spiel-Update neu gebaut, damit der Download immer die aktuelle Version enthält.
 name: Android APK
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', '.github/workflows/android.yml', 'src/**', 'build.mjs', 'PATCHNOTES_*.md']
 permissions:
   contents: write
 jobs:

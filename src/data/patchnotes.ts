@@ -4,6 +4,17 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.6.4', date: '03.12.2026', title: 'Flacker-Fix im Hauptmenü',
+    items: [
+      'Hauptmenü: Flackernde Lichtkreise im Hintergrund behoben (Grafik mittel, hoch, ultra) – helle Einzelpixel wie Fensterlichter und Sonnenglitzer auf dem Wasser blähten sich beim Kameraschwenk zu großen, blinkenden Leuchtkreisen auf',
+      'Ruhigere Schatten: Schattenkanten flimmern nicht mehr, wenn die Kamera zoomt (vor allem im Hauptmenü)',
+      'Hauptmenü bleibt scharf: Die Auflösung sinkt nicht mehr dauerhaft, während die Vorzeige-Stadt aufgebaut wird',
+      'Neu: Button „Zum Launcher“ (Windows) bzw. „Beenden“ (Android) direkt im Hauptmenü',
+      'Spiel-Menü: „Hauptmenü“ steht jetzt oben unter Speichern/Laden – auf dem Handy musste man vorher bis ganz nach unten scrollen',
+      'Windows-App und Android-APK werden ab jetzt bei jedem Update automatisch neu gebaut',
+    ],
+  },
+  {
     version: '0.6.3', date: '03.12.2026', title: 'Eingänge & realistisches Einsteigen',
     items: [
       'Jedes Fahrgeschäft, jede Show und jedes Tierhaus hat jetzt einen festen Eingang mit Tor – der Parkweg muss genau dort anschließen',

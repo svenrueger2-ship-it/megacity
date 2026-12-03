@@ -63,7 +63,7 @@ async function showMenu() {
     game.newWorld(Math.floor(Math.random() * 1e6), MAP_PRESETS[Math.floor(Math.random() * 4)].id, { name: SHOW_NAMES[Math.floor(Math.random() * SHOW_NAMES.length)], mode: 'sandbox' });
     game.c.tod = 16.5;
     // the town is built in the background while the menu is already usable
-    buildShowcase(game).then((sc) => { if (sc && game.menuMode) { game.cam.jump(sc.cx, sc.cz, 420); warmPark(game); } });
+    buildShowcase(game).then((sc) => { if (sc && game.menuMode) { game.cam.jump(sc.cx, sc.cz, 420); warmPark(game).then(() => { game.sc.fps = 60; if (game.sc.autoRes) game.sc.renderer.setPixelRatio(game.sc.prMax); }); } });
   }
   game.setTool({ kind: 'inspect' }); game.setInfo('');
   hud.root.classList.add('hidden'); hud.panel = ''; hud.renderPanel();
@@ -78,6 +78,7 @@ async function showMenu() {
         <button class="mbtn ${auto ? '' : 'primary'}" id="m-new">${icon('star')}<div><b>Neues Spiel</b><small>Karriere oder Sandbox</small></div></button>
         <button class="mbtn" id="m-load" ${saves.length ? '' : 'disabled'}>${icon('save')}<div><b>Laden</b><small>${saves.length} Spielstände</small></div></button>
         <button class="mbtn" id="m-set">${icon('gear')}<div><b>Grafik</b><small id="m-q">${game.sc.quality}</small></div></button>
+        ${platform.app ? `<button class="mbtn" id="m-quit">${icon('close')}<div><b>${platform.desktop ? 'Zum Launcher' : 'Beenden'}</b><small>${platform.desktop ? 'Spiel schließen, Launcher öffnen' : 'App schließen'}</small></div></button>` : ''}
       </div>
       <div class="mfoot">v${GAME_VERSION}${platform.app ? ' · ' + platform.name + '-App' : ''} · Live-Updates aktiv</div>
     </div>
@@ -105,6 +106,7 @@ async function showMenu() {
   };
   document.getElementById('m-new')!.onclick = () => openCard(() => newGameForm(center));
   document.getElementById('m-load')!.onclick = () => openCard(() => loadForm(center, saves));
+  const quit = document.getElementById('m-quit'); if (quit) quit.onclick = () => platform.quit();
   document.getElementById('m-set')!.onclick = () => {
     const qs: Quality[] = ['niedrig', 'mittel', 'hoch', 'ultra'];
     const q = qs[(qs.indexOf(game.sc.quality) + 1) % qs.length];

@@ -24,6 +24,8 @@ export const platform = {
   },
   /** desktop: close the game window and return to the launcher */
   quitToLauncher() { window.MegacityDesktop?.quit(); },
+  /** close the app (Android) or return to the launcher (Windows) */
+  quit() { try { bridge()?.quit(); } catch { /* old shell */ } },
   reload(slot: string) { const b = bridge(); if (b) b.reloadGame(slot); else { location.hash = slot ? '#continue=' + slot : ''; location.reload(); } },
   /** live update installed by the shell → callback (Android calls window.__megacityLive, desktop uses IPC) */
   onLive(cb: (e: LiveEvent) => void) {

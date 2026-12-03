@@ -450,6 +450,8 @@ export class Hud {
     return `<div class="col">
       <button class="btn" data-m="save">${icon('save', 16)} Speichern</button>
       <button class="btn" data-m="load">${icon('update', 16)} Laden</button>
+      <button class="btn" data-m="main">${icon('home', 16)} Hauptmenü (speichert automatisch)</button>
+      ${platform.desktop ? `<button class="btn" data-m="launcher">${icon('close', 16)} Zum Launcher (speichert automatisch)</button>` : ''}
       <h3>Grafik</h3><div class="trow wrap">${(['niedrig', 'mittel', 'hoch', 'ultra'] as Quality[]).map((k) => `<button class="chip ${q === k ? 'on' : ''}" data-q="${k}">${k}</button>`).join('')}</div>
       <p class="muted small">${({ niedrig: 'Ohne Schatten und Effekte – für schwache Geräte', mittel: 'Schatten, Leuchten bei Nacht, Farbgebung, Wolkenschatten', hoch: 'Weiche Schatten, starkes Leuchten, Tiefenunschärfe (Miniatur-Look)', ultra: 'Maximale Auflösung, Schattenqualität und Sichtweite' } as Record<Quality, string>)[q]}</p>
       <h3>Sound</h3>
@@ -459,8 +461,6 @@ export class Hud {
       <h3>Stadt</h3><div class="slider"><span>Name</span><input type="text" id="cityname" value="${this.g.c.name.replace(/"/g, '&quot;')}" maxlength="28"></div>
       <button class="btn" data-m="wishes">${icon('heart', 16)} Fan-Wünsche & Roadmap</button>
       ${platform.app ? `<button class="btn" data-m="update">${icon('update', 16)} Nach Updates suchen</button>` : ''}
-      <button class="btn" data-m="main">${icon('home', 16)} Hauptmenü (speichert automatisch)</button>
-      ${platform.desktop ? `<button class="btn" data-m="launcher">${icon('close', 16)} Zum Launcher (speichert automatisch)</button>` : ''}
       <p class="muted small">Version ${GAME_VERSION} · Steuerung: WASD/Pfeile bewegen, Q/E drehen, R/F neigen, Mausrad zoomen, Leertaste Pause, 1–3 Tempo, B Abriss, Entf entfernt das Objekt unter der Maus, Strg+Z rückgängig, Esc Abbrechen. F11 Vollbild. Touch: 1 Finger ziehen/bauen, 2 Finger schieben/zoomen/drehen, 3 Finger neigen.</p>
     </div>`;
   }

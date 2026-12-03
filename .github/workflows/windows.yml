@@ -1,12 +1,12 @@
 # Baut die Windows-App (Installer + portable .exe) mit Launcher und legt sie ins Release "live":
 #   MEGACITY-Setup.exe / MEGACITY-Portable.exe (immer gleicher Download-Link).
-# Neue Spielinhalte kommen per Live-Update – die App muss nur neu gebaut werden, wenn sich desktop/ ändert.
+# Wird bei jedem Spiel-Update neu gebaut, damit der Download immer die aktuelle Version enthält.
 name: Windows App
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['desktop/main.cjs', 'desktop/preload.cjs', 'desktop/package.json', '.github/workflows/windows.yml']
+    paths: ['desktop/main.cjs', 'desktop/preload.cjs', 'desktop/package.json', '.github/workflows/windows.yml', 'src/**', 'build.mjs', 'PATCHNOTES_*.md']
 permissions:
   contents: write
 jobs:
