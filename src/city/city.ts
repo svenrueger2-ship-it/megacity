@@ -4,6 +4,7 @@ import { N, CELL, Zone, Road, ROADS, START_YEAR, WATER_LEVEL, PLOTS, PLOT_CELLS 
 import { Terrain } from '../world/terrain';
 import { SVC, ZONE_COST, PROP, UNLOCK_ROAD, UNLOCK_ZONE, MONTHS, seasonOfMonth, LoanDef, plotPrice } from './defs';
 import { Rng } from '../core/rng';
+import { Leisure, isPath } from '../park/leisure';
 
 export interface Building {
   id: number; kind: 'zone' | 'svc';
@@ -18,6 +19,8 @@ export interface Building {
   why: [string, number][];
   // phase 3
   garbage?: number; sewered?: boolean; edu?: number; wealth?: number; needs?: number[]; fill?: number;
+  // phase 4/5: attraction settings (price, open/closed, statistics, reliability)
+  pk?: { price: number; closed: boolean; riders: number; income: number; rel: number; down: number };
 }
 export interface Prop { id: number; type: string; x: number; z: number; rot: number }
 export interface Loan extends LoanDef { left: number; payment: number }
@@ -76,9 +79,12 @@ export class City {
     sewage: 0, sewageCap: 0, healthCap: 0, health: 0,
     edu: [0, 0, 0, 0], classes: [0, 0, 0], needs: [0, 0, 0, 0, 0, 0, 0, 0],
     wage: 2400, landPrice: 120, realEstate: 100, tourists: 0, tourismIncome: 0, policyCost: 0,
-    incomeLeisure: 0,
+    incomeLeisure: 0, incomeParks: 0, expenseParks: 0,
     history: [] as { day: number; pop: number; money: number; happy: number }[],
   };
+
+  /** theme parks, zoos, coasters, animals */
+  lz: Leisure = new Leisure(this);
 
   constructor(t: Terrain) { this.t = t; }
 
@@ -187,6 +193,9 @@ export class City {
       const b = this.building(x, z);
       if (!this.ownedCell(x, z)) { reason = 'Grundstück gehört dir nicht – erst kaufen'; break; }
       if (b && b.kind === 'svc') { reason = 'Gebäude im Weg'; break; }
+      if (this.lz.encl[i] >= 0) { reason = 'Gehege im Weg'; break; }
+      const tr = this.lz.track.get(i);
+      if (tr && type !== Road.Tunnel && tr.some((e) => e.y0 < this.t.cellMax(x, z) + (isPath(type) ? 3.2 : 6))) { reason = 'Achterbahn im Weg (zu niedrig)'; break; }
       if (type === Road.Tunnel) {
         if (this.t.isWater(x, z)) { reason = 'Tunnel nicht unter Wasser'; break; }
         if (b) { reason = 'Gebäude im Weg'; break; }
@@ -269,7 +278,7 @@ export class City {
   }
   zoneable(x: number, z: number, type: number): boolean {
     const i = z * N + x;
-    if (this.road[i] || this.t.isWater(x, z) || !this.ownedCell(x, z)) return false;
+    if (this.road[i] || this.t.isWater(x, z) || !this.ownedCell(x, z) || this.lz.blocked(x, z)) return false;
     const b = this.building(x, z);
     if (b && b.kind === 'svc') return false;
     if (this.zone[i] === type) return false;
@@ -300,12 +309,13 @@ export class City {
     const bx = x - Math.floor((w - 1) / 2), bz = z - Math.floor((d - 1) / 2);
     const res = { ok: false, reason: '', cost: this.price(s.cost), x: bx, z: bz, w, d, rot };
     if (!this.svcUnlocked(id)) { res.reason = `Freigeschaltet ab ${s.unlock} Einwohnern`; return res; }
-    let minH = 1e9, maxH = -1e9, road = false, water = false;
+    let minH = 1e9, maxH = -1e9, road = false, water = false, path = false;
     for (let zz = bz; zz < bz + d; zz++) for (let xx = bx; xx < bx + w; xx++) {
       if (!this.inside(xx, zz)) { res.reason = 'Außerhalb der Karte'; return res; }
       if (!this.ownedCell(xx, zz)) { res.reason = 'Grundstück gehört dir nicht – erst kaufen'; return res; }
       const i = zz * N + xx;
       if (this.road[i]) { res.reason = 'Straße im Weg'; return res; }
+      if (this.lz.blocked(xx, zz)) { res.reason = 'Gehege oder Achterbahn im Weg'; return res; }
       const b = this.building(xx, zz); if (b && b.kind === 'svc') { res.reason = 'Gebäude im Weg'; return res; }
       if (this.t.isWater(xx, zz)) { res.reason = 'Nicht auf Wasser'; return res; }
       minH = Math.min(minH, this.t.cellMin(xx, zz)); maxH = Math.max(maxH, this.t.cellMax(xx, zz));
@@ -316,15 +326,18 @@ export class City {
       const corner = (zz === bz - 1 || zz === bz + d) && (xx === bx - 1 || xx === bx + w);
       if (!edge || corner || !this.inside(xx, zz)) continue;
       if (this.isCarRoad(xx, zz)) road = true;
+      if (isPath(this.road[zz * N + xx])) path = true;
       if (this.t.isWater(xx, zz)) water = true;
     }
     if (maxH - minH > 10) { res.reason = 'Gelände zu steil'; return res; }
     if (s.needsRoad && !road) { res.reason = 'Braucht Anschluss an eine Straße'; return res; }
+    if (s.needsPath && !path) { res.reason = 'Braucht Anschluss an einen Parkweg (Fußweg)'; return res; }
+    if (s.pk?.kind === 'extra' && !path && !road) { res.reason = 'Braucht eine Straße oder einen Fußweg'; return res; }
     if (s.needsWater && !water) { res.reason = 'Muss direkt am Ufer stehen'; return res; }
     if (!this.canAfford(res.cost)) { res.reason = 'Nicht genug Geld'; return res; }
     res.ok = true; return res;
   }
-  placeService(id: string, x: number, z: number, rot: number): Building | null {
+  placeService(id: string, x: number, z: number, rot: number, theme = 0): Building | null {
     const p = this.svcPlan(id, x, z, rot);
     if (!p.ok) return null;
     // face the road automatically if the chosen rotation has none in front
@@ -339,6 +352,7 @@ export class City {
     this.t.treesDirty = true;
     const b = this.addBuilding({ kind: 'svc', type: 0, svc: id, x: p.x, z: p.z, w: p.w, d: p.d, rot: p.rot, level: 1, cap: SVC[id].jobs });
     b.occ = b.cap;
+    if (SVC[id].pk) { b.variant = theme; b.pk = { price: SVC[id].pk!.price, closed: false, riders: 0, income: 0, rel: 100, down: 0 }; }
     this.spend(p.cost);
     return b;
   }
@@ -418,6 +432,10 @@ export class City {
       if (b.kind === 'svc') { const s = SVC[b.svc]; if (!this.sandbox) this.money += Math.round(s.cost * 0.4); this.removeBuilding(b); return s.name + ' abgerissen'; }
       this.removeBuilding(b); return 'Gebäude abgerissen';
     }
+    const co = this.lz.coasterAt(x, z);
+    if (co) { this.lz.deleteCoaster(co); return co.name + ' abgerissen'; }
+    const en = this.lz.enclosureAt(x, z);
+    if (en) { const err = this.lz.deleteEnclosure(en); if (err) { this.notify(`${en.name}: ${err}`, 'warn'); return ''; } return en.name + ' abgerissen'; }
     if (this.road[i]) {
       const r = ROADS[this.road[i]];
       if (!this.sandbox) this.money += Math.round(r.cost * 0.5);

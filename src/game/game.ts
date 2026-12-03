@@ -19,12 +19,18 @@ import { buildArchetype } from '../render/archetypes';
 import { CameraCtl } from './camera';
 import { audio } from '../audio';
 import { clamp } from '../core/rng';
+import { ParkLive } from '../park/live';
+import { ParkView } from '../render/parkView';
+import { pieceGeo, V3 } from '../park/coaster';
+import { Biome, PieceId, COASTER, BIOME } from '../park/defs';
 
 export type Tool =
   | { kind: 'inspect' }
   | { kind: 'road'; road: number }
   | { kind: 'zone'; zone: number }
-  | { kind: 'svc'; id: string; rot: number }
+  | { kind: 'svc'; id: string; rot: number; theme?: number }
+  | { kind: 'coaster'; type: string; rot: number; theme: number }
+  | { kind: 'encl'; biome: Biome }
   | { kind: 'prop'; id: string; rot: number }
   | { kind: 'terra'; mode: 'raise' | 'lower' | 'smooth' | 'flatten' | 'water'; size: number }
   | { kind: 'trees'; add: boolean; size: number }
@@ -40,13 +46,17 @@ export interface GameEvents {
   preview(text: string, ok: boolean): void;
   tick(): void;
 }
-export type Selection = { kind: 'building'; b: Building } | { kind: 'road'; x: number; z: number } | { kind: 'cell'; x: number; z: number } | { kind: 'citizen'; id: number };
+export type Selection = { kind: 'building'; b: Building } | { kind: 'road'; x: number; z: number } | { kind: 'cell'; x: number; z: number } | { kind: 'citizen'; id: number }
+  | { kind: 'guest'; id: number } | { kind: 'animal'; id: number } | { kind: 'coaster'; id: number } | { kind: 'encl'; id: number };
 
 export class Game {
   sc: SceneCtx; t = new Terrain(); c: City; sim: Sim; traffic: Traffic; citizens!: Citizens;
   /** camera follows this citizen */
   follow = -1;
   tv!: TerrainView; rv!: RoadView; ov!: ObjectsView; overlay!: Overlay; cam: CameraCtl;
+  live!: ParkLive; pv!: ParkView;
+  /** follow a park guest */
+  followGuest = -1;
   speed = 1; lastSpeed = 1;
   tool: Tool = { kind: 'inspect' };
   info: InfoView = '';
@@ -97,7 +107,7 @@ export class Game {
   /** (re)create views for the current terrain/city */
   attach() {
     const scn = this.sc.scene;
-    for (const g of [this.tv?.group, this.rv?.group, this.ov?.group, this.overlay?.group]) if (g) {
+    for (const g of [this.tv?.group, this.rv?.group, this.ov?.group, this.overlay?.group, this.pv?.group]) if (g) {
       scn.remove(g);
       g.traverse((o) => {
         const m = o as THREE.Mesh;
@@ -109,7 +119,9 @@ export class Game {
     this.plotsVer = -1;
     this.sim = new Sim(this.c); this.traffic = new Traffic(this.c); this.citizens = new Citizens(this.c, this.traffic); this.follow = -1;
     this.tv = new TerrainView(this.t); this.rv = new RoadView(this.c); this.ov = new ObjectsView(this.c, this.traffic, this.citizens); this.overlay = new Overlay(this.c);
-    scn.add(this.tv.group, this.rv.group, this.ov.group, this.overlay.group);
+    this.live = new ParkLive(this.c); this.pv = new ParkView(this.c, this.live); this.followGuest = -1;
+    this.ov.running = (b) => this.live.running(b);
+    scn.add(this.tv.group, this.rv.group, this.ov.group, this.overlay.group, this.pv.group);
     this.sc.outerSea = this.t.preset === 'kueste'; this.sc.outer.position.y = this.sc.outerSea ? -0.4 : 1.2;
     this.sim.updateFields(true);
     this.terrainVersion++;
@@ -131,12 +143,14 @@ export class Game {
       c.tod = (c.tod + gdt * 24 / CYCLE_SECONDS) % 24;
       for (let k = 0, steps = Math.ceil(gdt / 0.1); k < steps; k++) this.traffic.update(gdt / steps);
       this.citizens.update(gdt, c.tod);
+      this.live.update(gdt, c.tod);
     }
     if (this.menuMode) {
       // living menu background: day/night cycle, traffic and people keep moving, cinematic camera breathing
       c.tod = (c.tod + dt * 24 / 160) % 24;
       for (let k = 0; k < 2; k++) this.traffic.update(dt / 2);
       this.citizens.update(dt, c.tod);
+      this.live.update(dt * 2, c.tod);
       if ((c.tod > 20.5 || c.tod < 4) && (this.fwAcc += dt) > 2.8) { this.fwAcc = 0; this.ov.fireworks(this.cam.target.x, this.cam.target.z, 3); }
       this.cam.dist = this.menuDist + Math.sin(this.time * 0.045) * this.menuDist * 0.28;
       this.cam.pitch = 0.5 + Math.sin(this.time * 0.031) * 0.12;
@@ -152,17 +166,21 @@ export class Game {
     { const sz = this.sc.renderer.getDrawingBufferSize(_v2); this.ov.pointScale = sz.y / (2 * Math.tan(this.sc.camera.fov * Math.PI / 360)); }
     this.ov.lodDist = LOD_DIST[this.sc.quality]; this.ov.update(c.season, this.terrainVersion, this.time, dt, this.sc.camera.position);
     this.overlay.updateZones(this.terrainVersion);
+    this.pv.update(this.time, this.sc.night);
+    { const co = c.lz.editing >= 0 ? c.lz.coasters.find((k) => k.id === c.lz.editing) : null; if (!co || co.closed) { if (this.markerOn) { this.pv.showMarker(null, null); this.markerOn = false; } } else if (!this.markerOn || this.markerVer !== c.lz.version) { this.markerOn = true; this.markerVer = c.lz.version; this.pv.showMarker(c.lz.endOf(co), this.ghostPts); } }
     this.overlay.group.visible = !this.menuMode;
     this.heatAcc += dt;
     if (this.info && this.heatAcc > 1.2) { this.heatAcc = 0; this.refreshHeat(); }
     // camera, lights
     if (!this.menuMode && !this.photo) this.keyboard(dt);
+    if (this.followGuest >= 0) { const gg = this.live.guests.find((x) => x.id === this.followGuest); if (gg && gg.state !== 'ride') { this.cam.target.x = gg.x; this.cam.target.z = gg.z; } else if (!gg) this.followGuest = -1; }
     if (this.follow >= 0) {
       const pos = this.citizens.position(this.follow);
       if (pos) { this.cam.target.x = pos.x; this.cam.target.z = pos.z; }
       if (!this.citizens.list.has(this.follow)) this.follow = -1;
     }
     this.cam.update(dt);
+    if (this.pov >= 0) this.povCamera();
     this.sc.updateDayNight(c.tod, c.season, this.cam.smoothTarget, this.cam.smoothDist);
     this.overlay.setLight(this.sc.light);
     audio.night = this.sc.night; audio.calm = this.menuMode;
@@ -226,12 +244,12 @@ export class Game {
     this.tool = t; this.dragStart = null; this.held = null; this.lastCell = -1;
     this.overlay.clearPreview();
     this.overlay.showAllZones = t.kind === 'zone';
-    terrainUniforms.uGrid.value = t.kind === 'road' || t.kind === 'zone' || t.kind === 'svc' || t.kind === 'roundabout' ? 1 : 0;
+    terrainUniforms.uGrid.value = t.kind === 'road' || t.kind === 'zone' || t.kind === 'svc' || t.kind === 'roundabout' || t.kind === 'coaster' || t.kind === 'encl' ? 1 : 0;
     terrainUniforms.uPlotTool.value = t.kind === 'plots' ? 1 : 0;
     if (t.kind !== 'inspect') this.select(null);
     this.ev.preview('', true);
   }
-  rotateTool() { const t = this.tool; if (t.kind === 'svc' || t.kind === 'prop') { t.rot = (t.rot + 1) % 4; if (this.hoverP) this.hover(this.hoverP); } }
+  rotateTool() { const t = this.tool; if (t.kind === 'svc' || t.kind === 'prop' || t.kind === 'coaster') { t.rot = (t.rot + 1) % 4; if (this.hoverP) this.hover(this.hoverP); } }
   private hoverP: Pick | null = null;
 
   hover(p: Pick | null) {
@@ -243,6 +261,11 @@ export class Game {
     if (this.dragStart) { this.dragPreview(p); return; }
     if (t.kind === 'terra' || t.kind === 'trees') this.overlay.setRing(p.x, p.z, t.size * CELL, t.kind === 'trees' ? (t.add ? 0x86efac : 0xfca5a5) : 0xffffff);
     else if (t.kind === 'svc') this.svcPreview(p);
+    else if (t.kind === 'coaster') {
+      const plan = this.c.lz.stationPlan(t.type, p.cx, p.cz, t.rot);
+      this.overlay.previewCells(plan.cells, plan.ok);
+      this.ev.preview(plan.ok ? `Station ${COASTER[t.type].name} · ${this.money(plan.cost)} · R dreht die Fahrtrichtung` : plan.reason, plan.ok);
+    } else if (t.kind === 'encl') { this.overlay.previewCells([[p.cx, p.cz]], true, BIOME[t.biome].ground); this.ev.preview('Gehege aufziehen (mind. 3 × 3 Felder, an einem Besucherweg)', true); }
     else if (t.kind === 'roundabout') {
       const plan = this.c.roundaboutPlan(p.cx, p.cz, t.road);
       this.overlay.previewCells(plan.cells, !plan.reason);
@@ -264,7 +287,8 @@ export class Game {
     const cells: [number, number][] = [];
     for (let z = plan.z; z < plan.z + plan.d; z++) for (let x = plan.x; x < plan.x + plan.w; x++) cells.push([x, z]);
     this.overlay.previewCells(cells, plan.ok);
-    let g = this.ghostGeo.get(t.id); if (!g) { g = buildArchetype(`s_${t.id}_0`); this.ghostGeo.set(t.id, g); }
+    const gk = `s_${t.id}_${SVC[t.id].pk ? (t.theme || 0) : 0}`;
+    let g = this.ghostGeo.get(gk); if (!g) { g = buildArchetype(gk); this.ghostGeo.set(gk, g); }
     const cx = (plan.x + plan.w / 2) * CELL, cz = (plan.z + plan.d / 2) * CELL;
     this.overlay.setGhost(g, cx, this.t.cellAvg(Math.max(0, plan.x), Math.max(0, plan.z)) + 0.05, cz, t.rot * Math.PI / 2, plan.ok);
     const s = SVC[t.id];
@@ -277,6 +301,12 @@ export class Game {
       const plan = this.c.roadPlan(cells, t.road);
       this.overlay.previewCells(cells, plan.ok);
       this.ev.preview(plan.ok ? `${ROADS[t.road].name} · ${cells.length} Felder · ${this.money(plan.cost)}${plan.bridge ? ` · Brücke ${plan.bridge}` : ''}` : plan.reason, plan.ok);
+    } else if (t.kind === 'encl') {
+      const cells: [number, number][] = [];
+      for (let z = Math.min(s.cz, p.cz); z <= Math.max(s.cz, p.cz); z++) for (let x = Math.min(s.cx, p.cx); x <= Math.max(s.cx, p.cx); x++) cells.push([x, z]);
+      const plan = this.c.lz.enclosurePlan(s.cx, s.cz, p.cx, p.cz);
+      this.overlay.previewCells(cells, plan.ok, plan.ok ? BIOME[t.biome].ground : undefined);
+      this.ev.preview(plan.ok ? `Gehege ${BIOME[t.biome].name} · ${Math.abs(p.cx - s.cx) + 1} × ${Math.abs(p.cz - s.cz) + 1} Felder · ${this.money(plan.cost)}` : plan.reason, plan.ok);
     } else if (t.kind === 'zone') {
       const cells: [number, number][] = [];
       for (let z = Math.min(s.cz, p.cz); z <= Math.max(s.cz, p.cz); z++) for (let x = Math.min(s.cx, p.cx); x <= Math.max(s.cx, p.cx); x++) if (this.c.inside(x, z) && this.c.zoneable(x, z, t.zone)) cells.push([x, z]);
@@ -289,7 +319,7 @@ export class Game {
   down(p: Pick | null) {
     if (!p) return;
     const t = this.tool;
-    if (t.kind === 'road' || t.kind === 'zone') { this.dragStart = p; this.dragPreview(p); }
+    if (t.kind === 'road' || t.kind === 'zone' || t.kind === 'encl') { this.dragStart = p; this.dragPreview(p); }
     else if (t.kind === 'terra' || t.kind === 'trees') { this.pushUndo(t.kind === 'terra' ? 'Landschaftsbau' : 'Bäume'); this.held = p; this.applyHeld(0.08); }
     else if (t.kind === 'bulldoze') { this.pushUndo('Abriss'); this.lastCell = -1; this.bulldoze(p); this.held = p; }
   }
@@ -308,6 +338,10 @@ export class Game {
         const plan = this.c.roadPlan(cells, t.road);
         if (plan.ok) { this.pushUndo(ROADS[t.road].name); this.c.buildRoad(cells, t.road); this.traffic.roadsChanged(); this.ev.tick(); audio.sfx('road'); }
         else { this.ev.toast(plan.reason, 'warn'); audio.sfx('error'); }
+      } else if (t.kind === 'encl') {
+        const plan = this.c.lz.enclosurePlan(s.cx, s.cz, p.cx, p.cz);
+        if (!plan.ok) { this.ev.toast(plan.reason, 'warn'); audio.sfx('error'); }
+        else { this.pushUndo('Gehege'); const e = this.c.lz.createEnclosure(s.cx, s.cz, p.cx, p.cz, t.biome); audio.sfx('build'); this.ev.tick(); if (e) { this.setTool({ kind: 'inspect' }); this.select({ kind: 'encl', id: e.id }); this.ev.toast('Gehege gebaut – jetzt Futterstelle, Wasser und Tiere hinzufügen', 'good'); } }
       } else if (t.kind === 'zone') {
         const plan = this.c.zoneRect(s.cx, s.cz, p.cx, p.cz, t.zone);
         if (plan.reason) { this.ev.toast(plan.reason, 'warn'); audio.sfx('error'); } else { this.pushUndo('Zonen'); this.c.applyZone(s.cx, s.cz, p.cx, p.cz, t.zone); this.ev.tick(); audio.sfx(t.zone ? 'zone' : 'bulldoze'); }
@@ -336,9 +370,17 @@ export class Game {
       this.hover(p);
       return;
     }
+    if (t.kind === 'coaster') {
+      const plan = this.c.lz.stationPlan(t.type, p.cx, p.cz, t.rot);
+      if (!plan.ok) { this.ev.toast(plan.reason, 'warn'); audio.sfx('error'); return; }
+      this.pushUndo('Achterbahn-Station');
+      const co = this.c.lz.startCoaster(t.type, p.cx, p.cz, t.rot, t.theme);
+      if (co) { audio.sfx('build'); this.setTool({ kind: 'inspect' }); this.select({ kind: 'coaster', id: co.id }); this.ev.tick(); }
+      return;
+    }
     if (t.kind === 'svc') {
       this.pushUndo(SVC[t.id].name);
-      const b = this.c.placeService(t.id, p.cx, p.cz, t.rot);
+      const b = this.c.placeService(t.id, p.cx, p.cz, t.rot, t.theme || 0);
       if (b) { this.ev.toast(`${SVC[t.id].name} gebaut`, 'good'); this.sim.updateFields(true); if (this.info) this.refreshHeat(); this.ev.tick(); audio.sfx('build'); }
       else { this.undoStack.pop(); this.ev.toast(this.c.svcPlan(t.id, p.cx, p.cz, t.rot).reason, 'warn'); audio.sfx('error'); }
       this.svcPreview(p);
@@ -353,6 +395,10 @@ export class Game {
     const c = this.c, prop = c.propNear(p.x, p.z);
     if (prop) return { cells: [], prop, label: PROP[prop.type].name };
     if (!c.inside(p.cx, p.cz)) return null;
+    const co = c.lz.coasterAt(p.cx, p.cz);
+    if (co) { const cells: [number, number][] = []; for (const [k, l] of c.lz.track) if (l.some((e) => e.id === co.id)) cells.push([k % N, (k / N) | 0]); return { cells, prop: null, label: co.name }; }
+    const en = c.lz.enclosureAt(p.cx, p.cz);
+    if (en) { const cells: [number, number][] = []; for (let z = en.z0; z <= en.z1; z++) for (let x = en.x0; x <= en.x1; x++) cells.push([x, z]); return { cells, prop: null, label: en.name }; }
     const b = c.building(p.cx, p.cz);
     if (b) { const cells: [number, number][] = []; for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) cells.push([x, z]); return { cells, prop: null, label: b.kind === 'svc' ? SVC[b.svc].name : 'Gebäude' }; }
     const i = p.cz * N + p.cx;
@@ -413,10 +459,10 @@ export class Game {
   private plotsVer = -1;
 
   // ------------------------------------------------------------------ undo (Strg+Z)
-  undoStack: { road: Uint8Array; zone: Uint8Array; bld: Int32Array; buildings: string; props: string; trees: Uint8Array; h: Float32Array; money: number; owned: Uint8Array; tunnelH: Float32Array; nextProp: number; label: string }[] = [];
+  undoStack: { road: Uint8Array; zone: Uint8Array; bld: Int32Array; buildings: string; props: string; trees: Uint8Array; h: Float32Array; money: number; owned: Uint8Array; tunnelH: Float32Array; nextProp: number; lz: string; label: string }[] = [];
   pushUndo(label: string) {
     const c = this.c, t = this.t;
-    this.undoStack.push({ road: c.road.slice(), zone: c.zone.slice(), bld: c.bld.slice(), buildings: JSON.stringify(c.buildings), props: JSON.stringify(c.props), trees: t.trees.slice(), h: t.h.slice(), money: c.money, owned: c.owned.slice(), tunnelH: c.tunnelH.slice(), nextProp: c.nextProp, label });
+    this.undoStack.push({ road: c.road.slice(), zone: c.zone.slice(), bld: c.bld.slice(), buildings: JSON.stringify(c.buildings), props: JSON.stringify(c.props), trees: t.trees.slice(), h: t.h.slice(), money: c.money, owned: c.owned.slice(), tunnelH: c.tunnelH.slice(), nextProp: c.nextProp, lz: JSON.stringify(c.lz.toJSON()), label });
     if (this.undoStack.length > 12) this.undoStack.shift();
   }
   undo() {
@@ -424,7 +470,7 @@ export class Game {
     if (!s) { this.ev.toast('Nichts zum Rückgängigmachen', 'info'); return; }
     const c = this.c, t = this.t;
     c.road.set(s.road); c.zone.set(s.zone); c.bld.set(s.bld); c.buildings = JSON.parse(s.buildings); c.props = JSON.parse(s.props); c.nextProp = s.nextProp;
-    t.trees.set(s.trees); t.h.set(s.h); c.owned.set(s.owned); c.tunnelH.set(s.tunnelH);
+    t.trees.set(s.trees); t.h.set(s.h); c.owned.set(s.owned); c.tunnelH.set(s.tunnelH); c.lz.load(JSON.parse(s.lz));
     if (!c.sandbox) c.money = s.money;
     c.roadsVersion++; c.zonesVersion++; c.buildVersion++; c.propsVersion++; c.plotsVersion++;
     t.markDirty(0, 0, N - 1, N - 1); t.treesDirty = true;
@@ -435,6 +481,14 @@ export class Game {
   endHeld() { this.flattenTarget = 0; }
 
   inspect(p: Pick) {
+    const gu = this.live.nearestGuest(p.x, p.z, 3);
+    if (gu) { this.select({ kind: 'guest', id: gu.id }); return; }
+    const an = this.live.nearestAnimal(p.x, p.z, 4);
+    if (an >= 0) { this.select({ kind: 'animal', id: an }); return; }
+    if (this.c.inside(p.cx, p.cz)) {
+      const co = this.c.lz.coasterAt(p.cx, p.cz); if (co) { this.select({ kind: 'coaster', id: co.id }); return; }
+      const en = this.c.lz.enclosureAt(p.cx, p.cz); if (en) { this.select({ kind: 'encl', id: en.id }); return; }
+    }
     const ci = this.citizens.nearest(p.x, p.z, 4.5);
     if (ci) { this.select({ kind: 'citizen', id: ci.id }); return; }
     const b = this.c.building(p.cx, p.cz);
@@ -446,7 +500,49 @@ export class Game {
     this.selected = s;
     if (!s || s.kind !== 'building') this.selRing.visible = false;
     if (!s || s.kind !== 'citizen') this.follow = -1;
+    if (!s || s.kind !== 'guest') this.followGuest = -1;
+    if (s?.kind === 'coaster') { this.c.lz.editing = s.id; this.markerVer = -1; } else if (this.c.lz.editing >= 0) { this.c.lz.editing = -1; this.ghostPts = null; }
     this.ev.select(s);
+  }
+
+  // ------------------------------------------------------------------ coaster builder
+  private markerOn = false; private markerVer = -1; private ghostPts: V3[] | null = null;
+  /** show the next piece as a yellow line (null clears) */
+  previewPiece(id: PieceId | null, chain: boolean) {
+    const co = this.c.lz.coasters.find((k) => k.id === this.c.lz.editing);
+    if (!co || !id) { this.ghostPts = null; this.markerVer = -1; return; }
+    const pg = pieceGeo(id, this.c.lz.endOf(co), chain);
+    this.ghostPts = pg ? Array.from({ length: 25 }, (_, i) => pg.pos(i / 24)) : null; this.markerVer = -1;
+  }
+  addPiece(id: PieceId, chain: boolean): string {
+    const co = this.c.lz.coasters.find((k) => k.id === this.c.lz.editing); if (!co) return 'Keine Achterbahn ausgewählt';
+    const err = this.c.lz.appendPiece(co, id, chain);
+    if (err) { audio.sfx('error'); return err; }
+    audio.sfx('road'); this.ghostPts = null; this.markerVer = -1;
+    if (co.closed) { audio.sfx('chime'); this.ev.toast(`${co.name}: Strecke geschlossen! Testfahrt läuft …`, 'good'); this.live.testRun(co); }
+    this.ev.tick();
+    return '';
+  }
+
+  /** coaster ride camera (POV) */
+  pov = -1;
+  setPov(id: number) {
+    this.pov = id;
+    if (id < 0) { this.sc.camera.up.set(0, 1, 0); this.sc.camera.fov = 50; this.sc.camera.updateProjectionMatrix(); }
+    else { this.sc.camera.fov = 75; this.sc.camera.updateProjectionMatrix(); }
+  }
+  private povCamera() {
+    const tr = this.live.trains.get(this.pov);
+    if (!tr) { this.setPov(-1); return; }
+    const L = tr.lane, n = L.p.length, T = COASTER[tr.co.type];
+    const s = tr.phase === 'load' ? (T.cars - 1) * 2.6 + 1.5 : tr.s;
+    const i = Math.min(n - 1, Math.floor(((s % L.total) + L.total) % L.total / L.total * n)), j = Math.min(n - 1, i + 14);
+    const p = L.p[i], up = L.up[i], q = L.p[j], u2 = L.up[j];
+    const cam = this.sc.camera;
+    cam.position.set(p[0] + up[0] * 1.7, p[1] + up[1] * 1.7, p[2] + up[2] * 1.7);
+    cam.up.set(up[0], up[1], up[2]);
+    cam.lookAt(q[0] + u2[0] * 1.2, q[1] + u2[1] * 1.2, q[2] + u2[2] * 1.2);
+    this.cam.target.x = p[0]; this.cam.target.z = p[2];
   }
 
   money(v: number) { return (this.c.sandbox ? '' : '') + Math.round(v).toLocaleString('de-DE') + ' €'; }

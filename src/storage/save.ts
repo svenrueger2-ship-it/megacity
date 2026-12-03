@@ -15,6 +15,7 @@ interface SaveData extends SaveMeta {
   h: Float32Array; trees: Uint8Array; temp: Float32Array; moist: Float32Array;
   road: Uint8Array; zone: Uint8Array; owned?: Uint8Array; tunnelH?: Float32Array; realEstate?: number;
   buildings: unknown[]; props: unknown[]; nextProp: number;
+  lz?: ReturnType<City['lz']['toJSON']>;
   city: Record<string, unknown>;
   cam: { x: number; z: number; dist: number; yaw: number; pitch: number };
 }
@@ -47,6 +48,7 @@ export async function saveGame(g: Game, slot: Slot): Promise<void> {
     ...meta, seed: t.seed, preset: t.preset, h: t.h.slice(), trees: t.trees.slice(), temp: t.temp.slice(), moist: t.moist.slice(),
     road: c.road.slice(), zone: c.zone.slice(), owned: c.owned.slice(), tunnelH: c.tunnelH.slice(), realEstate: c.st.realEstate,
     buildings: c.buildings.filter(Boolean).map((b) => ({ ...b!, why: [] })), props: c.props.slice(), nextProp: c.nextProp,
+    lz: JSON.parse(JSON.stringify(c.lz.toJSON())),
     city, cam: { x: g.cam.target.x, z: g.cam.target.z, dist: g.cam.dist, yaw: g.cam.yaw, pitch: g.cam.pitch },
   };
   await put('saves', slot, data);
@@ -82,6 +84,7 @@ export async function loadGame(g: Game, slot: Slot): Promise<boolean> {
     for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) c.bld[z * 256 + x] = b.id;
   }
   c.props = d.props as City['props']; c.nextProp = d.nextProp || c.props.length + 1;
+  c.lz.load(d.lz);
   c.computeAccess();
   g.c = c;
   g.attach();

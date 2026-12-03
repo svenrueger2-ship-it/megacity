@@ -1,0 +1,77 @@
+[size=150][b]PROJECT MEGACITY – Patch 0.5.0 „Freizeitpark & Zoo“[/b][/size]
+[i]03.12.2026[/i]
+
+Phase 4 und 5 sind da: eigene Freizeitparks mit selbst gebauten Achterbahnen und ein kompletter Zoo – mitten in deiner Stadt.
+
+
+[size=125][b][color=#22d3ee]Neu[/color][/b][/size]
+
+[b]Freizeitpark[/b]
+[list]
+[*][b]Park-Eingang[/b] mit Kasse an eine Straße setzen, davon ausgehend [b]Parkwege[/b] anlegen – alles, was an den Wegen steht, gehört zum Park
+[*][b]7 Fahrgeschäfte[/b] mit Animation: Karussell, Teetassen, Autoscooter, Kettenkarussell, Riesenrad, Piratenschiff, Freifallturm
+[*][b]Stände & Service:[/b] Imbiss, Getränke, Eis, Souvenirladen, Toiletten, Parkrestaurant, Showbühne
+[*][b]Alle Preise einstellbar:[/b] Eintritt, jede Fahrt, jeder Stand – faire Preise bringen mehr Besucher
+[*][b]8 Themen:[/b] Ohne Thema, Western, Fantasy, Science-Fiction, Mittelalter, Piraten, Dschungel, Zukunftsstadt – verändern Türme, Dächer, Farben und geben Bonus auf Bewertung und Spannung
+[/list]
+
+
+[b]Achterbahn-Baukasten[/b]
+[list]
+[*][b]Station[/b] an einen Parkweg setzen (R dreht die Fahrtrichtung), dann [b]Stück für Stück[/b] bauen
+[*]Teile: Gerade, steiler/flacher, enge und weite Kurven, [b]Steilkurven[/b], [b]Looping[/b], [b]Schraube[/b], [b]Beschleuniger[/b], [b]Bremse[/b], [b]Kettenlift[/b] zuschaltbar
+[*][b]Gelbe Vorschau[/b] des nächsten Teils, Pfeil am offenen Ende, Anzeige „Weg zurück zur Station“
+[*][b]4 Typen:[/b] Familien-Minenbahn, Holzachterbahn (Holzgerüst), Looping-Achterbahn, Katapult-Achterbahn
+[*][b]Echte Physik:[/b] Schwerkraft, Reibung, Luftwiderstand – zu wenig Schwung und der Zug bleibt stehen
+[*][b]Testfahrt[/b] misst Höchstgeschwindigkeit, G-Kräfte, Seitenkräfte, Airtime, Fahrzeit, Länge, Höhe, Überschläge und Kapazität → daraus [b]Spannung, Intensität, Übelkeit[/b]
+[*][b]Züge fahren[/b] sichtbar über die Schienen, [b]Stützen[/b] entstehen automatisch
+[*][b]Mitfahren:[/b] Fahrerkamera in der ersten Reihe (Esc beendet)
+[/list]
+
+
+[b]Besucher-KI[/b]
+[list]
+[*]Jeder Besucher hat [b]Name, Alter, Budget, Interessen[/b], [b]Hunger, Durst, Müdigkeit, Übelkeit, Toilette[/b], Laune, Lieblingsattraktion und [b]Gedanken[/b]
+[*]Besucher entscheiden selbst, laufen über die Wege, [b]stehen Schlange[/b], fahren, essen, kaufen Souvenirs und gehen nach Hause, wenn sie müde oder pleite sind
+[*]Sie zahlen [b]echtes Geld[/b] – Einnahmen landen direkt in der Stadtkasse
+[*]Besucher antippen: Steckbrief mit Bedürfnissen, Gedanken und „Kamera folgt“
+[/list]
+
+
+[b]Park-Verwaltung[/b]
+[list]
+[*][b]Eintritt[/b], [b]Personal[/b] (Mechaniker:innen, Reinigungskräfte, Tierpfleger:innen, Tierärzt:innen) mit Empfehlung
+[*][b]Sauberkeit[/b], [b]Pannen[/b] bei zu wenig Mechanikern, [b]Bewertung[/b], Besucher pro Tag, Einnahmen, Kosten, Gewinn
+[*][b]„Was Besucher denken“[/b] und [b]Beliebtheits-Ranking[/b] der Attraktionen
+[/list]
+
+
+[b]Zoo[/b]
+[list]
+[*][b]Zoo-Eingang[/b] und [b]Gehege[/b] in 6 Lebensräumen: Grasland, Savanne, Wald, Dschungel, Wüste, Arktis – mit Zaun und passender Landschaft
+[*][b]Ausstattung:[/b] Futterstelle, Wassertränke, Tierhaus, Beschäftigung, Teich
+[*][b]18 Tierarten[/b] mit eigenen 3D-Modellen: Löwe, Tiger, Elefant, Giraffe, Zebra, Nashorn, Flusspferd, Gorilla, Flamingo, Känguru, Zwergziege, Wolf, Braunbär, Eisbär, Pinguin, Erdmännchen, Kamel, Krokodil
+[*][b]Eigenes Verhalten:[/b] Tiere laufen umher, fressen, trinken, baden, spielen und schlafen nachts im Tierhaus
+[*][b]Bedürfnisse:[/b] Futter, Wasser, Gruppe, Platz, Lebensraum, Pflege, Beschäftigung
+[*][b]Tierpflege & Tierärzte:[/b] Pfleger:innen füttern und putzen, Tierärzt:innen heilen kranke Tiere (Tierklinik nötig)
+[*][b]Nachwuchs, Alter, Krankheit, Tod[/b] – mit Meldungen
+[*][b]Zoo-Häuser:[/b] Streichelzoo, Reptilienhaus, Aquarium
+[/list]
+
+
+[b]Weitere Freizeitangebote[/b]
+[list]
+[*][b]Minigolf, Abenteuerspielplatz, Kletterwald, Kartbahn[/b] – im Park oder frei in der Stadt (dann wie ein Park für die Anwohner)
+[/list]
+
+
+[b]Sonstiges[/b]
+[list]
+[*]Hauptmenü zeigt jetzt auch einen [b]Freizeitpark mit Achterbahn und Zoo[/b]
+[*]Meilensteine schalten größere Fahrgeschäfte, Achterbahnen und Tierarten frei
+[*]Fan-Wünsche erfüllt: Mitfahrkamera, Beliebtheits-Ranking, automatische Stützen, Themenbereiche, Preise für Läden
+[/list]
+
+
+[size=125][b][color=#22d3ee]Hinweis[/color][/b][/size]
+Kommt automatisch per Live-Update – Android- und Windows-App müssen nicht neu installiert werden. [b]Entf[/b] entfernt weiterhin das Objekt unter der Maus (auch Achterbahnen und leere Gehege).

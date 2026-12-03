@@ -13,6 +13,7 @@ import { FAN_WISHES, PATCHNOTES, GAME_VERSION } from '../data/patchnotes';
 import { platform } from '../platform';
 import { Quality } from '../render/scene';
 import { audio } from '../audio';
+import { ParkUi, PARK_ICON } from './parkUi';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 const h = (html: string) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild as HTMLElement; };
@@ -20,10 +21,10 @@ const eur = (v: number) => Math.round(v).toLocaleString('de-DE') + ' €';
 const num = (v: number) => Math.round(v).toLocaleString('de-DE');
 const fmtH = (h: number) => `${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 
-type Cat = 'roads' | 'zones' | 'supply' | 'services' | 'parks' | 'terrain' | 'info';
+type Cat = 'roads' | 'zones' | 'supply' | 'services' | 'parks' | 'freizeitpark' | 'zoo' | 'terrain' | 'info';
 const CATS: { id: Cat | 'bulldoze' | 'plots'; name: string; icon: string }[] = [
   { id: 'roads', name: 'Straßen', icon: 'road' }, { id: 'zones', name: 'Zonen', icon: 'zone' }, { id: 'supply', name: 'Versorgung', icon: 'power' },
-  { id: 'services', name: 'Dienste', icon: 'service' }, { id: 'parks', name: 'Parks & Deko', icon: 'park' }, { id: 'terrain', name: 'Landschaft', icon: 'terrain' },
+  { id: 'services', name: 'Dienste', icon: 'service' }, { id: 'parks', name: 'Parks & Deko', icon: 'park' }, { id: 'freizeitpark', name: 'Freizeitpark', icon: 'coaster' }, { id: 'zoo', name: 'Zoo', icon: 'paw' }, { id: 'terrain', name: 'Landschaft', icon: 'terrain' },
   { id: 'bulldoze', name: 'Abriss', icon: 'bulldoze' }, { id: 'plots', name: 'Grundstücke', icon: 'plot' }, { id: 'info', name: 'Info-Ansichten', icon: 'layers' },
 ];
 const SVC_ICON: Record<string, string> = { wind: 'wind', solar: 'sun', gas: 'factoryGas', pump: 'pump', tower: 'tower', police: 'service', fire: 'flame', clinic: 'cross', school: 'book', park: 'park', plaza: 'tree', sport: 'ball', coal: 'coal', waterworks: 'drop', sewage: 'sewage', landfill: 'trash', recycling: 'recycle', incinerator: 'flame', hospital: 'hospital', highschool: 'book', university: 'grad', pool: 'pool', island: 'roundabout' };
@@ -38,9 +39,12 @@ export class Hud {
   private toastBox: HTMLElement;
   private lastNotice = 0;
   private brush = 3;
+  private liveAcc = 0;
   onMainMenu: () => void = () => {};
 
+  pu: ParkUi;
   constructor(public g: Game) {
+    this.pu = new ParkUi(this, g);
     this.root = h(`<div id="hud">
       <div class="topbar">
         <div class="brand"><b>MEGA</b>CITY</div>
@@ -124,8 +128,9 @@ export class Hud {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { g.undo(); e.preventDefault(); return; }
       if (e.key === ' ') { g.togglePause(); this.refresh(); e.preventDefault(); }
       else if (e.key === '1' || e.key === '2' || e.key === '3') { g.setSpeed(+e.key); this.refresh(); }
+      else if (e.key === 'Escape' && g.pov >= 0) { g.setPov(-1); this.renderPanel(); }
       else if (e.key === 'Escape') { if (g.photo) this.photo(false); else if (this.panel) this.openPanel(''); else { this.cat = ''; g.setTool({ kind: 'inspect' }); g.setInfo(''); this.renderTray(); } }
-      else if (e.key === 'r' && (g.tool.kind === 'svc' || g.tool.kind === 'prop')) g.rotateTool();
+      else if (e.key === 'r' && (g.tool.kind === 'svc' || g.tool.kind === 'prop' || g.tool.kind === 'coaster')) g.rotateTool();
       else if (e.key === 'Delete') { g.deleteAtCursor(); e.preventDefault(); }
       else if (e.key === 'b') { g.setTool({ kind: 'bulldoze' }); this.cat = ''; this.renderTray(); }
     });
@@ -151,8 +156,10 @@ export class Hud {
       const cat = this.cat === 'supply' ? 'versorgung' : 'dienste';
       html = `<div class="trow">${SERVICES.filter((s) => s.cat === cat).map((s) => card('s' + s.id, SVC_ICON[s.id], s.name, eur(c.price(s.cost)), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}</div>`;
     } else if (this.cat === 'parks') {
-      html = `<div class="trow">${SERVICES.filter((s) => s.cat === 'parks').map((s) => card('s' + s.id, SVC_ICON[s.id], s.name, eur(s.cost), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}
+      html = `<div class="trow">${SERVICES.filter((s) => s.cat === 'parks' || s.cat === 'freizeit').map((s) => card('s' + s.id, SVC_ICON[s.id] || PARK_ICON[s.id], s.name, eur(s.cost), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}
         <span class="sep"></span>${PROPS.map((p) => card('p' + p.id, PROP_ICON[p.id], p.name, eur(p.cost), t.kind === 'prop' && t.id === p.id)).join('')}</div>`;
+    } else if (this.cat === 'freizeitpark' || this.cat === 'zoo') {
+      html = this.pu.tray(this.cat, card) + this.pu.toolHint();
     } else if (this.cat === 'terrain') {
       const tm: [string, string, string][] = [['raise', 'mountainUp', 'Anheben'], ['lower', 'mountainDown', 'Absenken'], ['smooth', 'smooth', 'Glätten'], ['flatten', 'flat', 'Ebnen'], ['water', 'wave', 'Gewässer']];
       html = `<div class="trow">${tm.map(([m, ic, n]) => card('t' + m, ic, n, m === 'water' ? 'See/Kanal graben' : 'Gedrückt halten', t.kind === 'terra' && t.mode === m)).join('')}
@@ -161,7 +168,7 @@ export class Hud {
     } else if (this.cat === 'info') {
       html = `<div class="trow">${INFO_VIEWS.map((v) => `<button class="chip ${g.info === v.id ? 'on' : ''}" data-info="${v.id}">${v.name}</button>`).join('')}</div>`;
     }
-    if ((t.kind === 'svc' || t.kind === 'prop') && html) html += `<div class="trow small"><button class="chip" id="rotbtn">${icon('rotate', 16)} Drehen (R)</button><span class="muted">${t.kind === 'svc' ? SVC[t.id].desc : PROPS.find((p) => p.id === t.id)!.desc}</span></div>`;
+    if ((t.kind === 'svc' || t.kind === 'prop') && html && this.cat !== 'freizeitpark' && this.cat !== 'zoo') html += `<div class="trow small"><button class="chip" id="rotbtn">${icon('rotate', 16)} Drehen (R)</button><span class="muted">${t.kind === 'svc' ? SVC[t.id].desc : PROPS.find((p) => p.id === t.id)!.desc}</span></div>`;
     if (t.kind === 'road') html += `<div class="trow small"><span class="muted">${ROADS[t.road].desc}. ${t.road === 5 ? 'Gerade von Hang zu Hang ziehen (mind. 3 Felder).' : 'Ziehen: Start → Ende. Über Wasser entstehen Brücken.'}</span></div>`;
     if (t.kind === 'roundabout') html += `<div class="trow small"><span class="muted">Tippe auf eine Kreuzung: Es entsteht ein Kreisverkehr mit grüner Mittelinsel – weniger Stau an großen Kreuzungen.</span></div>`;
     if (t.kind === 'zone') html += `<div class="trow small"><span class="muted">${t.zone ? 'Rechteck aufziehen – Zonen bis 4 Felder neben Straßen. Gebäude wachsen bei Nachfrage.' : 'Rechteck aufziehen, um Zonen und ihre Gebäude zu entfernen.'}</span></div>`;
@@ -175,7 +182,9 @@ export class Hud {
       if (k === 'rr') tool = { kind: 'roundabout', road: 1 };
       else if (k[0] === 'r') tool = { kind: 'road', road: +k.slice(1) };
       else if (k[0] === 'z') tool = { kind: 'zone', zone: +k.slice(1) };
-      else if (k[0] === 's') tool = { kind: 'svc', id: k.slice(1), rot: 0 };
+      else if (k[0] === 's') tool = { kind: 'svc', id: k.slice(1), rot: 0, theme: SVC[k.slice(1)].pk ? this.pu.theme : undefined };
+      else if (k[0] === 'C') tool = { kind: 'coaster', type: k.slice(1), rot: 1, theme: this.pu.theme };
+      else if (k[0] === 'E') tool = { kind: 'encl', biome: k.slice(1) as 'grasland' };
       else if (k[0] === 'p') tool = { kind: 'prop', id: k.slice(1), rot: 0 };
       else if (k === 'tree+' || k === 'tree-') tool = { kind: 'trees', add: k === 'tree+', size: this.brush };
       else if (k[0] === 't') tool = { kind: 'terra', mode: k.slice(1) as 'raise', size: this.brush };
@@ -188,6 +197,7 @@ export class Hud {
     const br = $<HTMLInputElement>('#brush', tray);
     if (br) br.oninput = () => { this.brush = +br.value; $('#brushv', tray).textContent = `${this.brush * CELL * 2} m`; const tt = g.tool; if (tt.kind === 'terra' || tt.kind === 'trees') tt.size = this.brush; };
     const rb = $('#rotbtn', tray); if (rb) rb.onclick = () => g.rotateTool();
+    this.pu.bindTray(tray);
   }
 
   setHint(text: string, ok: boolean) { const e = $('#hint', this.root); e.textContent = text; e.className = 'hint' + (text ? ' show' : '') + (ok ? '' : ' bad'); }
@@ -217,6 +227,7 @@ export class Hud {
   tickClock() {
     const c = this.g.c;
     const hh = Math.floor(c.tod), mm = Math.floor((c.tod - hh) * 60);
+    if (this.panel === 'inspect' && (this.g.selected?.kind === 'guest' || this.g.selected?.kind === 'animal') && (this.liveAcc += 1 / 60) > 1) { this.liveAcc = 0; this.renderPanel(); }
     $('#s-time', this.root).textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${SEASONS[c.season]}`;
   }
 
@@ -268,6 +279,7 @@ export class Hud {
     const g = this.g, s = g.selected, c = g.c, f = g.sim.f;
     if (!s) return '';
     const close = `<button class="x" data-close>${icon('close')}</button>`;
+    const pk = this.pu.inspect(close); if (pk !== null) return pk;
     if (s.kind === 'building') {
       const b = s.b, i = b.z * N + b.x;
       if (b.kind === 'svc') {
@@ -331,6 +343,7 @@ export class Hud {
         <div class="kv"><span>Verkehr aktuell</span><b>${load.toFixed(1)}</b></div><div class="kv"><span>Unterhalt</span><b>${eur(r.upkeep)}/Monat</b></div>
         <div class="kv"><span>Brücke</span><b>${c.t.isWater(s.x, s.z) ? 'ja' : 'nein'}</b></div>`;
     }
+    if (s.kind !== 'cell') return '';
     const i = s.z * N + s.x, t = c.t;
     return `<header>${icon('terrain')}<h2>Gelände</h2>${close}</header>
       <div class="kv"><span>Höhe</span><b>${t.cellAvg(s.x, s.z).toFixed(1)} m</b></div>
@@ -439,6 +452,7 @@ export class Hud {
 
   private bindPanel(el: HTMLElement) {
     const g = this.g, c = g.c;
+    this.pu.bind(el);
     el.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((i) => i.oninput = () => { c.taxes[+i.dataset.tax!] = +i.value; i.nextElementSibling!.textContent = i.value + ' %'; });
     el.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((i) => i.onchange = () => this.renderPanel());
     const sb = $<HTMLInputElement>('#svcbud', el); if (sb) { sb.oninput = () => { c.serviceBudget = +sb.value; sb.nextElementSibling!.textContent = sb.value + ' %'; }; sb.onchange = () => { g.sim.updateFields(true); this.renderPanel(); }; }

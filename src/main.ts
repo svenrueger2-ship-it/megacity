@@ -1,6 +1,6 @@
 // Entry point: boot, main menu (with live 3D background), new game, continue, live updates.
 
-import { buildShowcase } from './game/showcase';
+import { buildShowcase, warmPark } from './game/showcase';
 import { Game } from './game/game';
 import { Hud, patchHtml, wishesHtml } from './ui/hud';
 import { bindInput } from './ui/input';
@@ -58,7 +58,7 @@ async function showMenu() {
   game.menuMode = true; game.cam.orbit = 0.035;
   if (!game.tv) {
     game.newWorld(Math.floor(Math.random() * 1e6), MAP_PRESETS[Math.floor(Math.random() * 4)].id, { name: SHOW_NAMES[Math.floor(Math.random() * SHOW_NAMES.length)], mode: 'sandbox' });
-    const sc = buildShowcase(game); game.cam.jump(sc.cx, sc.cz, 420); game.cam.snap();
+    const sc = buildShowcase(game); game.cam.jump(sc.cx, sc.cz, 420); game.cam.snap(); warmPark(game);
     game.c.tod = 16.5;
   }
   game.setTool({ kind: 'inspect' }); game.setInfo('');
@@ -102,10 +102,10 @@ async function showMenu() {
 
 const SHOW_NAMES = ['Lindenfeld', 'Neuhafen', 'Sonnenberg', 'Rheinau', 'Kranichstadt', 'Weißensee', 'Altmühl', 'Bergheim'];
 const FEATURES: [string, string, string][] = [
-  ['home', 'Stadt bauen', '7 Zonenarten, über 160 Gebäudemodelle, Tunnel, Kreisverkehre und Radwege'],
-  ['money', 'Wirtschaft', 'Inflation, Löhne, Grundstückspreise, Verordnungen und Firmen mit eigenen Namen'],
-  ['people', 'Lebendige Bürger', 'Jeder Bewohner hat Namen, Job und Tagesablauf – folge ihm durch die Stadt'],
-  ['power', 'Versorgung', 'Strom, Wasser, Abwasser, Müll, Gesundheit und Bildung bis zur Universität'],
+  ['home', 'Stadt bauen', '7 Zonenarten, über 160 Gebäudemodelle, Tunnel, Kreisverkehre, Firmen mit Namen'],
+  ['coaster', 'Freizeitpark', 'Achterbahnen Stück für Stück bauen – mit echter Physik, G-Kräften und Mitfahrkamera'],
+  ['paw', 'Zoo', '18 Tierarten mit Gehegen, Pflege, Nachwuchs und eigenem Verhalten'],
+  ['people', 'Lebendige Welt', 'Bürger mit Tagesablauf, Parkbesucher mit Wünschen, Wirtschaft mit Krisen und Boom'],
 ];
 function showcaseHtml() {
   return `<div class="mshow">

@@ -11,6 +11,7 @@ import { Particles, Birds, Blinkers } from './fx';
 import { buildArchetype, rotorGeometry, zoneKey, spinnersOf, wheelGeometry, gondolaGeometry, carouselGeometry } from './archetypes';
 import { hash01 } from '../core/rng';
 import { SVC } from '../city/defs';
+import { cupsGeometry, bumperCarGeometry, chairsGeometry, shipGeometry, dropRingGeometry, kartGeometry } from './parkModels';
 
 class Pool {
   mesh: THREE.InstancedMesh; glow: THREE.InstancedBufferAttribute; n = 0;
@@ -66,7 +67,10 @@ export class ObjectsView {
   private props = new Map<string, Pool>();
   private carPools: Pool[] = []; private walkPools: Pool[] = []; private bikePools: Pool[] = [];
   private rotors: Pool; private wheels: Pool; private gondolas: Pool; private carousels: Pool;
-  private rotorList: { kind: string; x: number; y: number; z: number; rot: number; yaw: number }[] = [];
+  private rotorList: { kind: string; x: number; y: number; z: number; rot: number; yaw: number; bid: number }[] = [];
+  private parkPools: Record<string, Pool> = {};
+  /** is a park ride currently running (set by the game from the live park simulation) */
+  running: (b: Building) => boolean = () => true;
   // ---- animation & effects
   fx = new Particles(3000);
   sparks = new Particles(2500, true);
@@ -96,6 +100,7 @@ export class ObjectsView {
     this.rotors = new Pool(rotorGeometry(), this.mat, 64);
     this.wheels = new Pool(wheelGeometry(), this.mat, 16); this.gondolas = new Pool(gondolaGeometry(), this.mat, 256); this.carousels = new Pool(carouselGeometry(), this.mat, 32);
     this.group.add(this.rotors.mesh, this.wheels.mesh, this.gondolas.mesh, this.carousels.mesh);
+    for (const [k, geo, cap] of [['cups', cupsGeometry(), 16], ['bumper', bumperCarGeometry(), 96], ['chairs', chairsGeometry(), 16], ['ship', shipGeometry(), 16], ['drop', dropRingGeometry(), 16], ['karts', kartGeometry(), 96]] as [string, THREE.BufferGeometry, number][]) { const p = new Pool(geo, this.mat, cap); this.parkPools[k] = p; this.group.add(p.mesh); }
     this.birds = new Birds(6, [N * CELL / 2, N * CELL / 2], N * CELL * 0.35);
     this.group.add(this.fx.points, this.sparks.points, this.blink.points, this.birds.mesh);
   }
@@ -145,7 +150,7 @@ export class ObjectsView {
     const col = new THREE.Color();
     for (const b of c.buildings) {
       if (!b || b.id === this.hiddenId) continue;
-      const key = b.kind === 'svc' ? `s_${b.svc}_${b.variant % 3}` : zoneKey(b.type, b.level, b.variant);
+      const key = b.kind === 'svc' ? `s_${b.svc}_${SVC[b.svc].pk ? b.variant % 8 : b.variant % 3}` : zoneKey(b.type, b.level, b.variant);
       const cx = (b.x + b.w / 2) * CELL, cz = (b.z + b.d / 2) * CELL;
       const y = t.cellAvg(b.x, b.z);
       seen.add(b.id);
@@ -168,7 +173,7 @@ export class ObjectsView {
       this.bInst.push({ pool: this.pool(key), m: m.clone(), col: col.clone(), glow, x: cx, z: cz });
       const a = b.rot * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
       const L = (lx: number, ly: number, lz: number): [number, number, number] => [cx + lx * ca + lz * sa, y + ly, cz - lx * sa + lz * ca];
-      for (const sp of spinnersOf(key)) { const [px, py, pz] = L(sp.x, sp.y, sp.z); this.rotorList.push({ kind: sp.kind, x: px, y: py, z: pz, rot: b.seed % 628 / 100, yaw: a }); }
+      for (const sp of spinnersOf(key)) { const [px, py, pz] = L(sp.x, sp.y, sp.z); this.rotorList.push({ kind: sp.kind, x: px, y: py, z: pz, rot: b.seed % 628 / 100, yaw: a, bid: b.id }); }
       // effects: chimney smoke, cooling-tower steam, fountains, aviation lights
       const working = !b.abandoned && b.powered;
       if (working && b.kind === 'zone' && b.type === Zone.Ind && top.h > 6) { const [px, py, pz] = L(top.x, top.y, top.z); this.emitters.push({ x: px, y: py + 0.4, z: pz, kind: b.level >= 2 ? 'smoke2' : 'smoke', rate: 1.2 + b.level * 0.6, acc: hash01(b.seed, 9) }); }
@@ -384,6 +389,8 @@ export class ObjectsView {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), ax = new THREE.Vector3(0, 0, 1), up = new THREE.Vector3(0, 1, 0);
     const white = new THREE.Color(1, 1, 1);
     this.wheels.begin(); this.gondolas.begin(); this.carousels.begin();
+    for (const pp of Object.values(this.parkPools)) pp.begin();
+    const PC = [0xef4444, 0x3b82f6, 0x22c55e, 0xfacc15, 0xa855f7, 0xf97316];
     const half = new THREE.Vector3(0.5, 0.5, 0.5), gs = new THREE.Vector3(0.75, 0.75, 0.75), gq = new THREE.Quaternion(), gc = new THREE.Color();
     const GC = [0xe63946, 0xffd166, 0x06d6a0, 0x118ab2, 0xf97316, 0xa855f7];
     for (const r of this.rotorList) {
@@ -397,10 +404,41 @@ export class ObjectsView {
           const a = ang + k / 12 * Math.PI * 2, lx = Math.cos(a) * 4.2, ly = Math.sin(a) * 4.2;
           m.compose(v.set(r.x + lx * ca, r.y + ly, r.z - lx * sa), gq, gs); this.gondolas.add(this.group, m, gc.set(GC[k % 6]), 1);
         }
-      } else { q.setFromAxisAngle(up, r.rot + time * 0.9); m.compose(v.set(r.x, r.y, r.z), q, s); this.carousels.add(this.group, m, white, 1); }
+      } else if (r.kind === 'carousel') { const b = this.c.buildings[r.bid]; const on = !b || !b.svc || !SVC[b.svc].pk || this.running(b); r.rot += on ? 0.9 / 60 : 0; q.setFromAxisAngle(up, r.rot + (on ? time * 0.9 : 0)); m.compose(v.set(r.x, r.y, r.z), q, s); this.carousels.add(this.group, m, white, 1); }
+      else this.parkSpin(r, time, PC);
     }
     p.end(); this.wheels.end(); this.gondolas.end(); this.carousels.end();
+    for (const pp of Object.values(this.parkPools)) pp.end();
   }
+  /** animated park rides: spinning cups, swinging ship, drop tower, chair swing, bumper cars, go-karts */
+  private parkSpin(r: { kind: string; x: number; y: number; z: number; rot: number; yaw: number; bid: number }, time: number, PC: number[]) {
+    const b = this.c.buildings[r.bid]; if (!b) return;
+    const on = this.running(b) && !(b.pk?.down);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color(1, 1, 1);
+    const st = (this.rideClock.get(r.bid) || 0) + (on ? 1 / 60 : 0); this.rideClock.set(r.bid, st);
+    const ca = Math.cos(r.yaw), sa = Math.sin(r.yaw);
+    const L = (lx: number, lz: number) => v.set(r.x + lx * ca + lz * sa, r.y, r.z - lx * sa + lz * ca);
+    const pool = this.parkPools[r.kind];
+    if (r.kind === 'cups') { q.setFromAxisAngle(up, st * 1.4); m.compose(v.set(r.x, r.y, r.z), q, s); pool.add(this.group, m, col, 1); }
+    else if (r.kind === 'chairs') { q.setFromAxisAngle(up, st * 1.6); const lift = on ? 0 : -3.2; m.compose(v.set(r.x, r.y + lift, r.z), q, s.set(1, on ? 1 : 0.55, 1)); pool.add(this.group, m, col, 1); }
+    else if (r.kind === 'ship') { const ax = new THREE.Vector3(Math.cos(-r.yaw), 0, Math.sin(-r.yaw)).normalize(); const ang = on ? Math.sin(st * 1.3) * Math.min(1.25, 0.3 + st * 0.05) : 0; q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), ang); qy.setFromAxisAngle(up, r.yaw); qy.multiply(q); void ax; m.compose(v.set(r.x, r.y, r.z), qy, s); pool.add(this.group, m, col, 1); }
+    else if (r.kind === 'drop') { const ph = (st % 10) / 10; const h = !on ? 1.5 : ph < 0.55 ? 1.5 + 40 * (ph / 0.55) : ph < 0.65 ? 41.5 : ph < 0.75 ? 41.5 - 40 * ((ph - 0.65) / 0.1) ** 2 : 1.5; m.compose(v.set(r.x, r.y + h, r.z), q.identity(), s); pool.add(this.group, m, col, 1); }
+    else if (r.kind === 'bumper') {
+      for (let k = 0; k < 6; k++) {
+        const t = st * 0.7 + k * 1.7, lx = Math.sin(t * 1.3 + k) * 8.5, lz = Math.sin(t * 0.9 + k * 2.1) * 4.2;
+        const dx = Math.cos(t * 1.3 + k) * 1.3 * 8.5, dz = Math.cos(t * 0.9 + k * 2.1) * 0.9 * 4.2;
+        q.setFromAxisAngle(up, Math.atan2(dx, dz) + r.yaw); m.compose(L(lx, lz), q, s); pool.add(this.group, m, col.set(PC[k % 6]), 1);
+      }
+    } else if (r.kind === 'karts') {
+      const bs = SVC[b.svc], rx = (bs.w * CELL) / 2 - 3, rz = (bs.d * CELL) / 2 - 3;
+      for (let k = 0; k < 5; k++) {
+        const a = st * (0.45 + k * 0.03) + k * 1.25;
+        const lx = Math.cos(a) * rx * (0.95 - (k % 2) * 0.12), lz = Math.sin(a) * rz * (0.95 - (k % 2) * 0.12);
+        q.setFromAxisAngle(up, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz) + r.yaw); m.compose(L(lx, lz), q, s); pool.add(this.group, m, col.set(PC[k % 6]), 1);
+      }
+    }
+  }
+  private rideClock = new Map<number, number>();
 
   /** for previews */
   static archetype(b: Pick<Building, 'kind' | 'svc' | 'type' | 'level' | 'variant'>): THREE.BufferGeometry {

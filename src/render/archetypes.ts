@@ -2,6 +2,7 @@
 // Local space: footprint centred at origin, front faces +z, 1 cell = 8 m.
 // Every archetype exists in two levels of detail: hi (near camera) and lo (far away).
 
+import { parkModel, parkSpinners, ParkSpinKind } from './parkModels';
 import * as THREE from 'three';
 import { Geo } from './geo';
 import { CELL, Zone } from '../config';
@@ -291,6 +292,7 @@ function barn(g: Geo, v: number) {
 // ------------------------------------------------------------------ services
 function svcModel(g: Geo, id: string, v: number) {
   const s = SVC[id], W = s.w * S, D = s.d * S;
+  if (parkModel(g, id, v)) return;
   if (svcModel2(g, id, v)) return;
   switch (id) {
     case 'wind':
@@ -1195,10 +1197,11 @@ const LEI3 = [ferrisBase, arena, slideTower, casinoTower];
 export const LEISURE_KINDS = [['Biergarten', 'Minigolf', 'Eisdiele', 'Spielplatz'], ['Bowlingcenter', 'Karussell', 'Kletterhalle', 'Spielhalle'], ['Riesenrad', 'Arena', 'Rutschenturm', 'Casino']];
 
 /** animated parts of an archetype (spinning rotors, wheels, carousels) in local coordinates */
-export interface Spinner { kind: 'rotor' | 'wheel' | 'carousel'; x: number; y: number; z: number }
+export interface Spinner { kind: 'rotor' | 'wheel' | 'carousel' | ParkSpinKind; x: number; y: number; z: number }
 export function spinnersOf(key: string): Spinner[] {
   const [kind, a, b, c] = key.split('_');
   if (kind === 's' && a === 'wind') return [{ kind: 'rotor', x: 0, y: 30.2, z: 1.75 }];
+  if (kind === 's' && SVC[a]?.pk) return parkSpinners(a);
   if (kind === 'z' && +a === Zone.Leisure) {
     const level = +b, v = +c;
     if (level === 3 && v % LEI3.length === 0) return [{ kind: 'wheel', x: 0, y: 5.4, z: 0 }];

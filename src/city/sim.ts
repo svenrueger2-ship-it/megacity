@@ -3,6 +3,7 @@
 // needs of the residents, education, income classes, health, happiness with transparent reasons,
 // land value & prices, inflation, wages, ordinances, economy (boom/crisis), loans and milestones.
 
+import { venueGraph } from '../park/venues';
 import { N, Zone, ROADS, CELL, ZONES } from '../config';
 import { City, Building } from './city';
 import { SVC, SERVICES, ZONE_CAP, ZONE_POLLUTION, MILESTONES, PROP, annuity, LOANS, POLICIES, NEED_NAMES } from './defs';
@@ -316,6 +317,9 @@ export class Sim {
     st.incomeM = Math.round(inc.res + inc.com + inc.ind + inc.office + inc.farm + st.incomeLeisure + st.tourismIncome);
     st.expenseM = Math.round(ex.roads + ex.services + ex.loans);
     if (!c.sandbox) c.money += (st.incomeM - (ex.roads + ex.services)) / 30;
+    // theme parks & zoos: real guest spending is booked live, costs daily (park/leisure.ts)
+    { const vg = venueGraph(c); c.lz.day(new Map(vg.list.map((g) => [g.gate.id, g.contents]))); }
+    st.incomeM += st.incomeParks; st.expenseM += st.expenseParks;
 
     // land prices & real estate market
     let lv = 0, ln = 0; for (const b of c.buildings) if (b && b.kind === 'zone' && b.type === Zone.Res) { lv += f.land[(b.z) * N + b.x]; ln++; }

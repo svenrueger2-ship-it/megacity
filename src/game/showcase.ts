@@ -3,6 +3,8 @@
 
 import { CELL, Zone } from '../config';
 import { ZONE_CAP } from '../city/defs';
+import type { PieceId } from '../park/defs';
+import { venueGraph } from '../park/venues';
 import type { Game } from './game';
 
 export function buildShowcase(g: Game): { cx: number; cz: number } {
@@ -57,6 +59,7 @@ export function buildShowcase(g: Game): { cx: number; cz: number } {
   // little details
   const W = (x: number) => (ox + x) * CELL;
   for (const [ty, x, z] of [['fountain', 3.2, 3.2], ['statue', 24.4, 24.4], ['bench', 2.4, 4.6], ['flowers', 4.6, 2.4], ['fountain', 24.6, 22.6]] as [string, number, number][]) c.placeProp(ty, W(x), W(z), 0);
+  try { if (!buildDemoPark(g, ox, oz + S, false)) buildDemoPark(g, ox, oz - 21, true); } catch (e) { console.warn('demo park', e); }
   c.money = 5e7;
   return { cx: (ox + S / 2) * CELL, cz: (oz + S / 2) * CELL };
 }
@@ -78,3 +81,38 @@ function nearestShore(g: Game, cx: number, cz: number) {
   }
   return null;
 }
+
+/** small theme park + zoo next to the showcase town (menu background) */
+export function buildDemoPark(g: Game, ox: number, oz: number, street: boolean): boolean {
+  const c = g.c;
+  for (let z = oz; z < oz + 19; z++) for (let x = ox; x < ox + 36; x++) if (!c.inside(x, z) || c.t.isWater(x, z) || c.t.slope(x, z) > 6 || (z > oz && (c.road[z * 256 + x] || c.bld[z * 256 + x] >= 0))) return false;
+  const R = (x0: number, z0: number, x1: number, z1: number, ty: number) => c.buildRoad(c.roadLine(x0, z0, x1, z1), ty);
+  if (street) { R(ox, oz, ox + 36, oz, 1); R(ox, oz, ox, oz + 21, 1); }
+  const put = (id: string, x: number, z: number, th = 0) => c.placeService(id, x, z, 0, th);
+  const gate = put('parkgate', ox + 6, oz + 1, 2); if (!gate) return false;
+  R(ox + 6, oz + 3, ox + 6, oz + 11, 4); R(ox + 1, oz + 11, ox + 34, oz + 11, 4); R(ox + 7, oz + 3, ox + 34, oz + 3, 4); R(ox + 20, oz + 4, ox + 20, oz + 10, 4);
+  put('ferris', ox + 4, oz + 7, 2); put('foodstall', ox + 5, oz + 4, 1); put('drinkstall', ox + 5, oz + 5, 1); put('toilets', ox + 5, oz + 9); put('icecream', ox + 5, oz + 10, 2);
+  put('carousel', ox + 7, oz + 4, 2); put('teacups', ox + 7, oz + 7, 2); put('souvenir', ox + 7, oz + 9, 2);
+  put('pirate', ox + 11, oz + 9, 5); put('droptower', ox + 14, oz + 9, 3); put('chairswing', ox + 17, oz + 9, 0); put('bumper', ox + 23, oz + 9, 7); put('stage', ox + 27, oz + 9, 2); put('restaurant', ox + 31, oz + 9, 4);
+  put('reptile', ox + 10, oz + 4); put('vetclinic', ox + 13, oz + 4);
+  const lz = c.lz;
+  const e1 = lz.createEnclosure(ox + 21, oz + 4, ox + 27, oz + 8, 'savanne');
+  if (e1) { for (const it of ['feeder', 'water', 'shelter', 'toy'] as const) lz.addItem(e1, it); for (let k = 0; k < 4; k++) lz.buyAnimal(e1, 'zebra'); lz.buyAnimal(e1, 'giraffe', true); lz.buyAnimal(e1, 'giraffe', false); }
+  const e2 = lz.createEnclosure(ox + 29, oz + 4, ox + 34, oz + 8, 'arktis');
+  if (e2) { for (const it of ['feeder', 'water', 'shelter', 'pond'] as const) lz.addItem(e2, it); for (let k = 0; k < 7; k++) lz.buyAnimal(e2, 'penguin'); }
+  const co = lz.startCoaster('steel', ox + 8, oz + 12, 1, 3);
+  if (co) {
+    const seq: [PieceId, boolean][] = [['straight', true], ['up', true], ['up', true], ['straight', true], ['straight', true], ['straight', true], ['straight', true], ['down', true], ['down', true], ['down', false], ['down', false], ['down', false], ['straight', false], ['up', false], ['up', false], ['up', false], ['loop', false], ['bright', false], ['bright', false]];
+    for (let k = 0; k < 21; k++) seq.push(['straight', false]);
+    seq.push(['bright', false], ['bright', false]);
+    for (const [p, ch] of seq) if (lz.appendPiece(co, p, ch)) break;
+    if (co.closed && co.stats?.ok) co.open = true; else lz.deleteCoaster(co);
+  }
+  const v = lz.venueFor(gate); v.staff.janitor = 3; v.staff.mechanic = 2; v.staff.keeper = 2;
+  lz.editing = -1;
+  const vg = venueGraph(c);
+  for (let d = 0; d < 12; d++) lz.day(new Map(vg.list.map((x) => [x.gate.id, x.contents])));
+  return true;
+}
+/** fill the demo park with guests before the menu shows */
+export function warmPark(g: Game) { for (let k = 0; k < 500; k++) g.live.update(0.25, 13); }

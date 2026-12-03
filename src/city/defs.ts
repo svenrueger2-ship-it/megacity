@@ -1,6 +1,7 @@
 // Static definitions: zone capacities, service buildings, decorations, milestones.
 
 import { Zone } from '../config';
+import type { ParkDef } from '../park/defs';
 
 /** residents (Res) or jobs (others) per growth level 1..3 */
 export const ZONE_CAP: Record<number, number[]> = {
@@ -16,11 +17,13 @@ export const ZONE_POLLUTION = [0, 0, 0, 3, 0, 0, 0];
 
 export type SvcEffect = 'power' | 'water' | 'police' | 'fire' | 'health' | 'school' | 'park' | 'garbage' | 'sewage' | 'highschool' | 'university' | 'island';
 export interface SvcDef {
-  id: string; name: string; cat: 'versorgung' | 'dienste' | 'parks' | 'none'; w: number; d: number;
+  id: string; name: string; cat: 'versorgung' | 'dienste' | 'parks' | 'none' | 'freizeitpark' | 'zoo' | 'freizeit'; w: number; d: number;
   cost: number; upkeep: number; jobs: number; effect: SvcEffect; amount: number; radius: number;
   pollution?: number; needsRoad: boolean; needsWater?: boolean; unlock: number; desc: string;
   /** extra power output (waste incinerator), patients/students capacity, landfill storage, tourism attraction */
   power?: number; capacity?: number; storage?: number; tourism?: number;
+  /** theme park / zoo attraction (phase 4/5): needs a park path, variant = theme */
+  pk?: ParkDef; needsPath?: boolean;
 }
 export const SERVICES: SvcDef[] = [
   { id: 'wind', name: 'Windrad', cat: 'versorgung', w: 1, d: 1, cost: 6000, upkeep: 280, jobs: 1, effect: 'power', amount: 6, radius: 0, needsRoad: false, unlock: 0, desc: '6 MW Strom, sauber. Liefert auf Hügeln 30 % mehr.' },
@@ -46,6 +49,32 @@ export const SERVICES: SvcDef[] = [
   { id: 'pool', name: 'Freibad', cat: 'parks', w: 3, d: 3, cost: 16000, upkeep: 700, jobs: 8, effect: 'park', amount: 3, radius: 12, tourism: 3, needsRoad: true, unlock: 600, desc: 'Becken, Rutsche und Liegewiese: Freizeit und Tourismus.' },
   { id: 'island', name: 'Kreisverkehr-Insel', cat: 'none', w: 1, d: 1, cost: 400, upkeep: 20, jobs: 0, effect: 'island', amount: 0.3, radius: 2, needsRoad: false, unlock: 0, desc: 'Grüne Mittelinsel eines Kreisverkehrs.' },
   { id: 'sport', name: 'Sportplatz', cat: 'parks', w: 3, d: 2, cost: 7500, upkeep: 300, jobs: 3, effect: 'park', amount: 2, radius: 10, needsRoad: true, unlock: 250, desc: 'Fußballplatz mit Laufbahn: Freizeit für alle.' },
+  // ---------------------------------------------------------------- phase 4: theme park
+  { id: 'parkgate', name: 'Freizeitpark-Eingang', cat: 'freizeitpark', w: 3, d: 2, cost: 15000, upkeep: 400, jobs: 6, effect: 'park', amount: 0.5, radius: 6, tourism: 1, needsRoad: true, unlock: 0, pk: { kind: 'gate', venue: 'park', price: 20 }, desc: 'Kasse und Tor – von hier führen Parkwege zu den Attraktionen. Ohne Eingang kommen keine Besucher.' },
+  { id: 'carousel', name: 'Karussell', cat: 'freizeitpark', w: 2, d: 2, cost: 9000, upkeep: 220, jobs: 2, effect: 'park', amount: 0.4, radius: 5, needsRoad: false, needsPath: true, unlock: 0, pk: { kind: 'ride', venue: 'both', excitement: 3.2, intensity: 1.2, nausea: 0.8, seats: 16, cycle: 7, price: 3 }, desc: 'Pferdchen-Karussell – Liebling der Familien' },
+  { id: 'teacups', name: 'Teetassen', cat: 'freizeitpark', w: 2, d: 2, cost: 11000, upkeep: 260, jobs: 2, effect: 'park', amount: 0.4, radius: 5, needsRoad: false, needsPath: true, unlock: 0, pk: { kind: 'ride', venue: 'park', excitement: 3.8, intensity: 3.4, nausea: 5.2, seats: 16, cycle: 7, price: 3 }, desc: 'Drehende Tassen – lustig, aber nicht für empfindliche Mägen' },
+  { id: 'bumper', name: 'Autoscooter', cat: 'freizeitpark', w: 3, d: 2, cost: 16000, upkeep: 350, jobs: 2, effect: 'park', amount: 0.4, radius: 5, needsRoad: false, needsPath: true, unlock: 250, pk: { kind: 'ride', venue: 'park', excitement: 4.8, intensity: 3.0, nausea: 1.2, seats: 12, cycle: 7, price: 3 }, desc: 'Rempeln erlaubt!' },
+  { id: 'chairswing', name: 'Kettenkarussell', cat: 'freizeitpark', w: 2, d: 2, cost: 18000, upkeep: 380, jobs: 2, effect: 'park', amount: 0.4, radius: 5, needsRoad: false, needsPath: true, unlock: 250, pk: { kind: 'ride', venue: 'park', excitement: 5.0, intensity: 4.4, nausea: 3.4, seats: 24, cycle: 8, price: 4 }, desc: 'Fliegen im Kreis über den Park' },
+  { id: 'ferris', name: 'Riesenrad', cat: 'freizeitpark', w: 3, d: 2, cost: 24000, upkeep: 480, jobs: 2, effect: 'park', amount: 0.6, radius: 6, tourism: 1, needsRoad: false, needsPath: true, unlock: 250, pk: { kind: 'ride', venue: 'park', excitement: 4.6, intensity: 1.4, nausea: 0.6, seats: 48, cycle: 12, price: 4 }, desc: 'Aussicht über die ganze Stadt' },
+  { id: 'pirate', name: 'Piratenschiff', cat: 'freizeitpark', w: 3, d: 2, cost: 21000, upkeep: 420, jobs: 2, effect: 'park', amount: 0.4, radius: 5, needsRoad: false, needsPath: true, unlock: 600, pk: { kind: 'ride', venue: 'park', excitement: 5.4, intensity: 5.6, nausea: 4.2, seats: 30, cycle: 8, price: 4 }, desc: 'Schaukelndes Schiff – Bauchkribbeln garantiert' },
+  { id: 'droptower', name: 'Freifallturm', cat: 'freizeitpark', w: 2, d: 2, cost: 32000, upkeep: 600, jobs: 2, effect: 'park', amount: 0.4, radius: 5, tourism: 1, needsRoad: false, needsPath: true, unlock: 1500, pk: { kind: 'ride', venue: 'park', excitement: 6.6, intensity: 7.6, nausea: 3.0, seats: 12, cycle: 7, price: 5 }, desc: '50 Meter freier Fall' },
+  { id: 'foodstall', name: 'Imbissstand', cat: 'freizeitpark', w: 1, d: 1, cost: 2500, upkeep: 120, jobs: 1, effect: 'park', amount: 0.1, radius: 2, needsRoad: false, needsPath: true, unlock: 0, pk: { kind: 'food', venue: 'both', price: 6, hunger: 60, thirst: -5 }, desc: 'Burger, Pommes, Bratwurst' },
+  { id: 'drinkstall', name: 'Getränkestand', cat: 'freizeitpark', w: 1, d: 1, cost: 2000, upkeep: 100, jobs: 1, effect: 'park', amount: 0.1, radius: 2, needsRoad: false, needsPath: true, unlock: 0, pk: { kind: 'drink', venue: 'both', price: 3, thirst: 65 }, desc: 'Limo, Wasser, Saft' },
+  { id: 'icecream', name: 'Eisstand', cat: 'freizeitpark', w: 1, d: 1, cost: 2200, upkeep: 100, jobs: 1, effect: 'park', amount: 0.1, radius: 2, needsRoad: false, needsPath: true, unlock: 0, pk: { kind: 'food', venue: 'both', price: 3, hunger: 20, thirst: 25 }, desc: 'Eis in der Waffel' },
+  { id: 'souvenir', name: 'Souvenirladen', cat: 'freizeitpark', w: 1, d: 1, cost: 3500, upkeep: 140, jobs: 1, effect: 'park', amount: 0.1, radius: 2, needsRoad: false, needsPath: true, unlock: 0, pk: { kind: 'shop', venue: 'both', price: 12 }, desc: 'Plüschtiere, Mützen, Ballons' },
+  { id: 'toilets', name: 'Toiletten', cat: 'freizeitpark', w: 1, d: 1, cost: 1800, upkeep: 90, jobs: 0, effect: 'park', amount: 0, radius: 1, needsRoad: false, needsPath: true, unlock: 0, pk: { kind: 'toilet', venue: 'both', price: 0 }, desc: 'Unverzichtbar!' },
+  { id: 'restaurant', name: 'Parkrestaurant', cat: 'freizeitpark', w: 2, d: 2, cost: 12000, upkeep: 420, jobs: 6, effect: 'park', amount: 0.3, radius: 4, needsRoad: false, needsPath: true, unlock: 250, pk: { kind: 'food', venue: 'both', price: 16, hunger: 95, thirst: 50 }, desc: 'Sitzplätze, warmes Essen – Besucher ruhen sich aus' },
+  { id: 'stage', name: 'Showbühne', cat: 'freizeitpark', w: 3, d: 2, cost: 14000, upkeep: 500, jobs: 4, effect: 'park', amount: 0.4, radius: 5, needsRoad: false, needsPath: true, unlock: 250, pk: { kind: 'show', venue: 'both', excitement: 4.2, intensity: 0.5, nausea: 0, seats: 60, cycle: 12, price: 0 }, desc: 'Shows mit Musik und Licht – im Eintritt enthalten' },
+  // ---------------------------------------------------------------- phase 5: zoo & more leisure
+  { id: 'zoogate', name: 'Zoo-Eingang', cat: 'zoo', w: 3, d: 2, cost: 14000, upkeep: 380, jobs: 6, effect: 'park', amount: 0.5, radius: 6, tourism: 1, needsRoad: true, unlock: 0, pk: { kind: 'gate', venue: 'zoo', price: 14 }, desc: 'Kasse und Tor des Zoos – Besucherwege und Gehege schließen hier an' },
+  { id: 'vetclinic', name: 'Tierklinik', cat: 'zoo', w: 2, d: 2, cost: 16000, upkeep: 600, jobs: 4, effect: 'park', amount: 0, radius: 1, needsRoad: false, needsPath: true, unlock: 0, pk: { kind: 'vet', venue: 'zoo', price: 0 }, desc: 'Ermöglicht Tierärzt:innen – kranke Tiere werden behandelt' },
+  { id: 'petting', name: 'Streichelzoo', cat: 'zoo', w: 3, d: 2, cost: 9000, upkeep: 260, jobs: 2, effect: 'park', amount: 0.4, radius: 5, needsRoad: false, needsPath: true, unlock: 0, pk: { kind: 'zoohouse', venue: 'zoo', excitement: 3.0, intensity: 0.3, nausea: 0, seats: 20, cycle: 9, price: 2, animals: 5 }, desc: 'Ziegen und Kaninchen zum Streicheln' },
+  { id: 'reptile', name: 'Reptilienhaus', cat: 'zoo', w: 2, d: 2, cost: 22000, upkeep: 520, jobs: 3, effect: 'park', amount: 0.4, radius: 5, needsRoad: false, needsPath: true, unlock: 250, pk: { kind: 'zoohouse', venue: 'zoo', excitement: 4.4, intensity: 0.8, nausea: 0, seats: 30, cycle: 9, price: 0, animals: 7 }, desc: 'Schlangen, Echsen und Schildkröten im Terrarium' },
+  { id: 'aquarium', name: 'Aquarium', cat: 'zoo', w: 3, d: 3, cost: 42000, upkeep: 900, jobs: 6, effect: 'park', amount: 0.6, radius: 6, tourism: 2, needsRoad: false, needsPath: true, unlock: 1500, pk: { kind: 'zoohouse', venue: 'zoo', excitement: 6.0, intensity: 0.6, nausea: 0, seats: 50, cycle: 11, price: 4, animals: 9 }, desc: 'Haie, Rochen und Korallenriff im Tunnelbecken' },
+  { id: 'minigolf', name: 'Minigolf', cat: 'freizeit', w: 3, d: 2, cost: 8000, upkeep: 200, jobs: 1, effect: 'park', amount: 1.2, radius: 7, needsRoad: false, needsPath: false, unlock: 0, pk: { kind: 'extra', venue: 'both', excitement: 3.0, intensity: 0.4, nausea: 0, seats: 12, cycle: 12, price: 5 }, desc: '18 Bahnen mit Hindernissen – in der Stadt oder im Park' },
+  { id: 'playground', name: 'Abenteuerspielplatz', cat: 'freizeit', w: 2, d: 2, cost: 5000, upkeep: 120, jobs: 0, effect: 'park', amount: 1.0, radius: 6, needsRoad: false, needsPath: false, unlock: 0, pk: { kind: 'extra', venue: 'both', excitement: 2.6, intensity: 0.8, nausea: 0, seats: 20, cycle: 10, price: 0 }, desc: 'Rutschen, Schaukeln, Kletterburg' },
+  { id: 'climbing', name: 'Kletterwald', cat: 'freizeit', w: 3, d: 3, cost: 14000, upkeep: 320, jobs: 3, effect: 'park', amount: 1.4, radius: 8, tourism: 1, needsRoad: false, needsPath: false, unlock: 250, pk: { kind: 'extra', venue: 'both', excitement: 5.0, intensity: 3.2, nausea: 0.4, seats: 16, cycle: 12, price: 8 }, desc: 'Hochseilgarten zwischen Baumstämmen und Plattformen' },
+  { id: 'gokart', name: 'Kartbahn', cat: 'freizeit', w: 4, d: 3, cost: 26000, upkeep: 520, jobs: 3, effect: 'park', amount: 0.8, radius: 6, tourism: 1, needsRoad: false, needsPath: false, unlock: 600, pk: { kind: 'extra', venue: 'both', excitement: 5.6, intensity: 3.6, nausea: 1.0, seats: 8, cycle: 9, price: 7 }, desc: 'Rennstrecke mit Boxengasse' },
 ];
 export const SVC: Record<string, SvcDef> = Object.fromEntries(SERVICES.map((s) => [s.id, s]));
 
@@ -64,10 +93,10 @@ export const PROP: Record<string, PropDef> = Object.fromEntries(PROPS.map((p) =>
 export interface Milestone { pop: number; name: string; bonus: number; unlocks: string }
 export const MILESTONES: Milestone[] = [
   { pop: 100, name: 'Dorf', bonus: 10000, unlocks: 'Polizei, Feuerwehr' },
-  { pop: 250, name: 'Gemeinde', bonus: 15000, unlocks: 'Klinik, Schule, Sportplatz, Kläranlage, Freizeit-Zonen, Fußgängerzone' },
-  { pop: 600, name: 'Kleinstadt', bonus: 25000, unlocks: 'Bürogebiete, Allee, Gymnasium, Wasserwerk, Kohlekraftwerk, Freibad' },
-  { pop: 1500, name: 'Stadt', bonus: 40000, unlocks: 'Schnellstraße, Tunnel, Gaskraftwerk, Krankenhaus, Recyclinghof' },
-  { pop: 5000, name: 'Großstadt', bonus: 80000, unlocks: 'Universität, Müllverbrennung' },
+  { pop: 250, name: 'Gemeinde', bonus: 15000, unlocks: 'Klinik, Schule, Sportplatz, Kläranlage, Freizeit-Zonen, Fußgängerzone, Autoscooter, Riesenrad, Kettenkarussell, Showbühne, Reptilienhaus, Kletterwald, Wölfe, Kamele, Pinguine' },
+  { pop: 600, name: 'Kleinstadt', bonus: 25000, unlocks: 'Bürogebiete, Allee, Gymnasium, Wasserwerk, Kohlekraftwerk, Freibad, Holzachterbahn, Piratenschiff, Kartbahn, Giraffen, Tiger, Bären, Flusspferde, Krokodile' },
+  { pop: 1500, name: 'Stadt', bonus: 40000, unlocks: 'Schnellstraße, Tunnel, Gaskraftwerk, Krankenhaus, Recyclinghof, Looping-Achterbahn, Freifallturm, Aquarium, Elefanten, Nashörner, Gorillas, Eisbären' },
+  { pop: 5000, name: 'Großstadt', bonus: 80000, unlocks: 'Universität, Müllverbrennung, Katapult-Achterbahn' },
   { pop: 15000, name: 'Metropole', bonus: 150000, unlocks: '–' },
   { pop: 50000, name: 'Megacity', bonus: 400000, unlocks: '–' },
 ];
