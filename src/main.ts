@@ -86,7 +86,7 @@ async function showMenu() {
       <div class="tabs"><button class="on" data-tab="p">Patchnotes</button><button data-tab="w">Fan-Wünsche</button></div>
       <div class="tabbody" id="tabbody">${patchHtml()}</div>
     </div>`;
-  menu.classList.add('open');
+  menu.classList.add('open'); menu.classList.remove('card-open');
   menu.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.onclick = () => {
     menu.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
     document.getElementById('tabbody')!.innerHTML = b.dataset.tab === 'p' ? patchHtml() : wishesHtml();
@@ -94,8 +94,17 @@ async function showMenu() {
   const center = document.getElementById('mcenter')!;
   const cont = document.getElementById('m-cont');
   if (cont) cont.onclick = async () => { if (await loadGame(game, 'auto')) { hud.toast(`Willkommen zurück in ${game.c.name}!`, 'good'); startGame(); } };
-  document.getElementById('m-new')!.onclick = () => newGameForm(center);
-  document.getElementById('m-load')!.onclick = () => loadForm(center, saves);
+  const openCard = (fill: () => void) => {
+    fill(); menu.classList.add('card-open');
+    const card = center.querySelector('.mcard');
+    if (card) {
+      const x = document.createElement('button'); x.className = 'mclose'; x.title = 'Schließen'; x.innerHTML = icon('close', 18);
+      x.onclick = () => { menu.classList.remove('card-open'); center.innerHTML = showcaseHtml(); };
+      card.prepend(x);
+    }
+  };
+  document.getElementById('m-new')!.onclick = () => openCard(() => newGameForm(center));
+  document.getElementById('m-load')!.onclick = () => openCard(() => loadForm(center, saves));
   document.getElementById('m-set')!.onclick = () => {
     const qs: Quality[] = ['niedrig', 'mittel', 'hoch', 'ultra'];
     const q = qs[(qs.indexOf(game.sc.quality) + 1) % qs.length];

@@ -362,3 +362,30 @@ body.touch .slider input[type=range] { height: 28px; }
 }
 @media (max-height: 400px) { .mfeat { display: none; } }
 @media (max-width: 800px) { #ml-stats { display: none; } }
+/* 0.6.2 Menue-Fixes (Android) */
+.mcard { position: relative; }
+.mclose { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: rgba(255,255,255,.06); color: var(--mu); z-index: 3; }
+.mclose:hover { color: var(--tx); background: rgba(255,255,255,.12); }
+.seg small, .presets small { display: block; line-height: 1.3; margin-top: 2px; }
+.seg button, .presets button { min-width: 0; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }
+.mbtn > div { min-width: 0; }
+.mbtn small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Touch: kein "haengender" Hover-Versatz */
+@media (hover: none) { .mbtn:hover:not(:disabled) { transform: none; } .mbtn:hover:not(:disabled):not(.primary) { background: rgba(15,23,36,.75); border-color: var(--line); } }
+@media (max-height: 560px) {
+  .mleft { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .mleft::-webkit-scrollbar { display: none; }
+  .logo b { font-size: 30px; margin: 2px 0 4px; } .logo span { font-size: 11px; } .logo small { font-size: 10px; letter-spacing: .14em; }
+  .mbtns { margin-top: 10px; } .mbtn { padding: 8px 12px; gap: 10px; } .mbtn small { font-size: 11.5px; }
+  .mfoot { display: none; }
+  #menu.card-open { grid-template-columns: 220px 1fr; }
+  #menu.card-open .mright { display: none; }
+  #menu.card-open .mcenter { place-items: start center; }
+  .mcard { width: min(620px, 100%); }
+  .mcard h2 { font-size: 19px; margin: 0 0 10px; padding-right: 40px; }
+  .mclose { top: 8px; right: 8px; }
+  .seg button, .presets button { padding: 8px 10px; }
+  .field > span { margin-bottom: 4px; font-size: 10.5px; }
+  #ng-go { margin-top: 10px; width: 100%; bottom: 0; }
+  .mcard { padding-bottom: 10px; }
+}

@@ -4,6 +4,16 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.6.2', date: '03.12.2026', title: 'Menü-Fixes für Android',
+    items: [
+      'Android: Hauptmenü repariert – „Neues Spiel“ rutschte nach einem Tipp seitlich weg (hängender Hover-Effekt)',
+      'Android: Spielmodus- und Landschafts-Kacheln mit normalem Zeilenabstand statt riesiger Lücken',
+      'Android: Das Formular „Neues Spiel“ bekommt mehr Platz (Patchnotes werden solange ausgeblendet), nichts schimmert mehr hinter dem Button durch',
+      'Neu: Schließen-Knopf (X) bei „Neues Spiel“ und „Laden“',
+      'Android: Linke Menüspalte scrollt auf flachen Displays, lange Spielstand-Infos werden gekürzt statt umzubrechen',
+    ],
+  },
+  {
     version: '0.6.1', date: '03.12.2026', title: 'Grafik-Update',
     items: [
       'Neue Grafik-Pipeline: Die Stadt wird in HDR gerendert – Fensterlichter, Laternen, Sonne und Wasserglitzern leuchten jetzt richtig (Bloom)',
