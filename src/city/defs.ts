@@ -15,15 +15,17 @@ export const ZONE_CAP: Record<number, number[]> = {
 export const ZONE_COST = 10;            // € per zoned cell
 export const ZONE_POLLUTION = [0, 0, 0, 3, 0, 0, 0];
 
-export type SvcEffect = 'power' | 'water' | 'police' | 'fire' | 'health' | 'school' | 'park' | 'garbage' | 'sewage' | 'highschool' | 'university' | 'island';
+export type SvcEffect = 'power' | 'water' | 'police' | 'fire' | 'health' | 'school' | 'park' | 'garbage' | 'sewage' | 'highschool' | 'university' | 'island' | 'none';
 export interface SvcDef {
-  id: string; name: string; cat: 'versorgung' | 'dienste' | 'parks' | 'none' | 'freizeitpark' | 'zoo' | 'freizeit'; w: number; d: number;
+  id: string; name: string; cat: 'versorgung' | 'dienste' | 'parks' | 'none' | 'freizeitpark' | 'zoo' | 'freizeit' | 'verkehr'; w: number; d: number;
   cost: number; upkeep: number; jobs: number; effect: SvcEffect; amount: number; radius: number;
   pollution?: number; needsRoad: boolean; needsWater?: boolean; unlock: number; desc: string;
   /** extra power output (waste incinerator), patients/students capacity, landfill storage, tourism attraction */
   power?: number; capacity?: number; storage?: number; tourism?: number;
   /** theme park / zoo attraction (phase 4/5): needs a park path, variant = theme */
   pk?: ParkDef; needsPath?: boolean;
+  /** phase 6: public transport stop / depot / hub, rail access */
+  tr?: { mode: 'bus' | 'tram' | 'metro' | 'train' | 'ferry' | 'air' | 'snow'; role: 'stop' | 'depot' | 'hub' }; needsRail?: boolean;
 }
 export const SERVICES: SvcDef[] = [
   { id: 'wind', name: 'Windrad', cat: 'versorgung', w: 1, d: 1, cost: 6000, upkeep: 280, jobs: 1, effect: 'power', amount: 6, radius: 0, needsRoad: false, unlock: 0, desc: '6 MW Strom, sauber. Liefert auf Hügeln 30 % mehr.' },
@@ -75,6 +77,16 @@ export const SERVICES: SvcDef[] = [
   { id: 'playground', name: 'Abenteuerspielplatz', cat: 'freizeit', w: 2, d: 2, cost: 5000, upkeep: 120, jobs: 0, effect: 'park', amount: 1.0, radius: 6, needsRoad: false, needsPath: false, unlock: 0, pk: { kind: 'extra', venue: 'both', excitement: 2.6, intensity: 0.8, nausea: 0, seats: 20, cycle: 10, price: 0 }, desc: 'Rutschen, Schaukeln, Kletterburg' },
   { id: 'climbing', name: 'Kletterwald', cat: 'freizeit', w: 3, d: 3, cost: 14000, upkeep: 320, jobs: 3, effect: 'park', amount: 1.4, radius: 8, tourism: 1, needsRoad: false, needsPath: false, unlock: 250, pk: { kind: 'extra', venue: 'both', excitement: 5.0, intensity: 3.2, nausea: 0.4, seats: 16, cycle: 12, price: 8 }, desc: 'Hochseilgarten zwischen Baumstämmen und Plattformen' },
   { id: 'gokart', name: 'Kartbahn', cat: 'freizeit', w: 4, d: 3, cost: 26000, upkeep: 520, jobs: 3, effect: 'park', amount: 0.8, radius: 6, tourism: 1, needsRoad: false, needsPath: false, unlock: 600, pk: { kind: 'extra', venue: 'both', excitement: 5.6, intensity: 3.6, nausea: 1.0, seats: 8, cycle: 9, price: 7 }, desc: 'Rennstrecke mit Boxengasse' },
+  // ---------------------------------------------------------------- phase 6: transport
+  { id: 'busstop', name: 'Bushaltestelle', cat: 'verkehr', w: 1, d: 1, cost: 600, upkeep: 20, jobs: 0, effect: 'none', amount: 0, radius: 7, needsRoad: true, unlock: 0, tr: { mode: 'bus', role: 'stop' }, desc: 'Haltestelle für Buslinien – Bürger im Umkreis von 7 Feldern steigen hier ein' },
+  { id: 'busdepot', name: 'Busbahnhof', cat: 'verkehr', w: 3, d: 2, cost: 12000, upkeep: 450, jobs: 20, effect: 'none', amount: 0, radius: 7, needsRoad: true, unlock: 0, tr: { mode: 'bus', role: 'depot' }, desc: 'Depot und Umsteigeknoten – nötig, damit Buslinien fahren' },
+  { id: 'tramstop', name: 'Tramhaltestelle', cat: 'verkehr', w: 1, d: 1, cost: 1800, upkeep: 40, jobs: 0, effect: 'none', amount: 0, radius: 7, needsRoad: true, unlock: 600, tr: { mode: 'tram', role: 'stop' }, desc: 'Bahnsteig für Straßenbahnen' },
+  { id: 'tramdepot', name: 'Straßenbahndepot', cat: 'verkehr', w: 3, d: 2, cost: 22000, upkeep: 750, jobs: 25, effect: 'none', amount: 0, radius: 7, needsRoad: true, unlock: 600, tr: { mode: 'tram', role: 'depot' }, desc: 'Betriebshof – nötig, damit Straßenbahnen fahren' },
+  { id: 'metro', name: 'U-Bahn-Station', cat: 'verkehr', w: 2, d: 2, cost: 26000, upkeep: 900, jobs: 8, effect: 'none', amount: 0, radius: 9, needsRoad: true, unlock: 1500, tr: { mode: 'metro', role: 'stop' }, desc: 'Unterirdischer Bahnhof – Linien verbinden Stationen direkt' },
+  { id: 'trainstation', name: 'Bahnhof', cat: 'verkehr', w: 4, d: 2, cost: 45000, upkeep: 1300, jobs: 30, effect: 'none', amount: 0, radius: 9, tourism: 1, needsRoad: true, needsRail: true, unlock: 600, tr: { mode: 'train', role: 'stop' }, desc: 'Muss an Gleisen liegen. Gleise bis zum Kartenrand bringen Fernzüge mit Touristen' },
+  { id: 'harbor', name: 'Hafen', cat: 'verkehr', w: 3, d: 3, cost: 32000, upkeep: 950, jobs: 35, effect: 'none', amount: 0, radius: 8, tourism: 1, needsRoad: true, needsWater: true, unlock: 600, tr: { mode: 'ferry', role: 'stop' }, desc: 'Am Ufer: Fähren und – mit Wasserweg zum Kartenrand – Kreuzfahrtschiffe' },
+  { id: 'airport', name: 'Flughafen', cat: 'verkehr', w: 8, d: 4, cost: 280000, upkeep: 6500, jobs: 160, effect: 'none', amount: 0, radius: 10, pollution: 2, tourism: 4, needsRoad: true, unlock: 5000, tr: { mode: 'air', role: 'hub' }, desc: 'Start- und Landebahn, Terminal, Tower – Flugzeuge bringen viele Touristen' },
+  { id: 'snowplow', name: 'Winterdienst', cat: 'verkehr', w: 2, d: 2, cost: 9000, upkeep: 520, jobs: 12, effect: 'none', amount: 0, radius: 40, needsRoad: true, unlock: 250, tr: { mode: 'snow', role: 'depot' }, desc: 'Räumfahrzeuge halten bei Schnee die Straßen frei (Umkreis 40 Felder)' },
 ];
 export const SVC: Record<string, SvcDef> = Object.fromEntries(SERVICES.map((s) => [s.id, s]));
 
@@ -102,7 +114,7 @@ export const MILESTONES: Milestone[] = [
 ];
 /** population needed for zones/roads (career mode) */
 export const UNLOCK_ZONE: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 600, 5: 0, 6: 250 };
-export const UNLOCK_ROAD: Record<number, number> = { 1: 0, 2: 600, 3: 1500, 4: 0, 5: 1500, 6: 0, 7: 250 };
+export const UNLOCK_ROAD: Record<number, number> = { 1: 0, 2: 600, 3: 1500, 4: 0, 5: 1500, 6: 0, 7: 250, 8: 250, 9: 0 };
 
 export interface LoanDef { amount: number; rate: number; months: number }
 export const LOANS: LoanDef[] = [

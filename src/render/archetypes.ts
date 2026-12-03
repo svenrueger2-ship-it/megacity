@@ -2,6 +2,7 @@
 // Local space: footprint centred at origin, front faces +z, 1 cell = 8 m.
 // Every archetype exists in two levels of detail: hi (near camera) and lo (far away).
 
+import { transitModel } from './transitModels';
 import { parkModel, parkSpinners, ParkSpinKind } from './parkModels';
 import * as THREE from 'three';
 import { Geo } from './geo';
@@ -293,6 +294,7 @@ function barn(g: Geo, v: number) {
 function svcModel(g: Geo, id: string, v: number) {
   const s = SVC[id], W = s.w * S, D = s.d * S;
   if (parkModel(g, id, v)) return;
+  if (transitModel(g, id, v)) return;
   if (svcModel2(g, id, v)) return;
   switch (id) {
     case 'wind':

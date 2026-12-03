@@ -17,6 +17,8 @@ export const terrainUniforms = {
   uGridR: { value: 90 },
   uOwned: { value: ownedTex },
   uPlotTool: { value: 0 },
+  uSnowT: { value: 0 },
+  uWetT: { value: 0 },
 };
 /** land plots that are not owned are shown darker (hatched) */
 export function setOwnedPlots(owned: Uint8Array) {
@@ -63,8 +65,14 @@ export class TerrainView {
       Object.assign(sh.uniforms, terrainUniforms);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform vec3 uCursor;\nuniform float uGrid;\nuniform float uGridR;\nuniform sampler2D uOwned;\nuniform float uPlotTool;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform vec3 uCursor;\nuniform float uGrid;\nuniform float uGridR;\nuniform sampler2D uOwned;\nuniform float uPlotTool;\nuniform float uSnowT;\nuniform float uWetT;')
         .replace('#include <color_fragment>', `#include <color_fragment>
+        if (uSnowT > 0.01) {
+          vec3 nW = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+          float n = fract(sin(dot(floor(vWPos.xz * 0.7), vec2(12.9898, 78.233))) * 43758.5453);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.99), clamp(uSnowT * 1.15 - n * 0.25, 0.0, 1.0) * smoothstep(0.55, 0.85, abs(nW.y)));
+        }
+        diffuseColor.rgb *= 1.0 - uWetT * 0.2;
         {
           vec2 pc = vWPos.xz / ${(PLOT_CELLS * CELL).toFixed(1)};
           float own = texture2D(uOwned, (floor(pc) + 0.5) / ${PLOTS.toFixed(1)}).r;

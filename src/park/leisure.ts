@@ -309,7 +309,7 @@ export class Leisure {
       const value = 6 + v.rating * 0.35;               // what guests think the entry is worth (€)
       const priceF = Math.max(0.15, Math.min(1.4, 1.35 - (v.ticket - value) / Math.max(8, value)));
       const seasonF = [0.45, 1.0, 1.35, 0.85][season] * (v.kind === 'zoo' ? 1.05 : 1);
-      const phaseF = c.phase === 'crisis' ? 0.75 : c.phase === 'boom' ? 1.15 : 1;
+      const phaseF = (c.phase === 'crisis' ? 0.75 : c.phase === 'boom' ? 1.15 : 1) * c.wx.outdoor();
       v.potential = total + ct.encl.length ? Math.round((st.pop * 0.015 + st.tourists * 0.25 + 20) * (v.rating / 55) * priceF * seasonF * phaseF) : 0;
       // --- bookkeeping
       if (!c.sandbox) c.money -= exp;

@@ -1,7 +1,7 @@
 // Music and sound effects – everything is generated live with the Web Audio API (own compositions,
 // no audio files). Relaxed city-builder music with a day and a night mood, plus UI/build sounds.
 
-type Sfx = 'build' | 'road' | 'zone' | 'bulldoze' | 'click' | 'chime' | 'error' | 'place';
+type Sfx = 'build' | 'road' | 'zone' | 'bulldoze' | 'click' | 'chime' | 'error' | 'place' | 'thunder' | 'horn';
 
 const NOTE = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 // chord progressions (MIDI roots + chord tones)
@@ -141,6 +141,8 @@ export class Audio {
       case 'bulldoze': this.noiseHit(t, 'lowpass', 400, 0.45, 0.45, this.sfxBus); tone(110, t, 0.3, 'square', 0.06, 0.5); break;
       case 'chime': [0, 4, 7, 12].forEach((n, i) => tone(NOTE(72 + n), t + i * 0.09, 0.5, 'sine', 0.16)); break;
       case 'error': tone(220, t, 0.12, 'square', 0.06); tone(180, t + 0.1, 0.16, 'square', 0.06); break;
+      case 'thunder': this.noiseHit(t, 'lowpass', 160, 0.9, 2.6, this.sfxBus); this.noiseHit(t + 0.15, 'lowpass', 90, 0.7, 3.2, this.sfxBus); break;
+      case 'horn': tone(330, t, 0.5, 'sawtooth', 0.05); tone(415, t, 0.5, 'sawtooth', 0.04); break;
     }
   }
 }

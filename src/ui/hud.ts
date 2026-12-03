@@ -14,6 +14,8 @@ import { platform } from '../platform';
 import { Quality } from '../render/scene';
 import { audio } from '../audio';
 import { ParkUi, PARK_ICON } from './parkUi';
+import { TransitUi, TR_ICON } from './transitUi';
+import { WEATHER } from '../city/weather';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 const h = (html: string) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild as HTMLElement; };
@@ -21,10 +23,10 @@ const eur = (v: number) => Math.round(v).toLocaleString('de-DE') + ' €';
 const num = (v: number) => Math.round(v).toLocaleString('de-DE');
 const fmtH = (h: number) => `${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 
-type Cat = 'roads' | 'zones' | 'supply' | 'services' | 'parks' | 'freizeitpark' | 'zoo' | 'terrain' | 'info';
+type Cat = 'roads' | 'zones' | 'supply' | 'services' | 'parks' | 'verkehr' | 'freizeitpark' | 'zoo' | 'terrain' | 'info';
 const CATS: { id: Cat | 'bulldoze' | 'plots'; name: string; icon: string }[] = [
   { id: 'roads', name: 'Straßen', icon: 'road' }, { id: 'zones', name: 'Zonen', icon: 'zone' }, { id: 'supply', name: 'Versorgung', icon: 'power' },
-  { id: 'services', name: 'Dienste', icon: 'service' }, { id: 'parks', name: 'Parks & Deko', icon: 'park' }, { id: 'freizeitpark', name: 'Freizeitpark', icon: 'coaster' }, { id: 'zoo', name: 'Zoo', icon: 'paw' }, { id: 'terrain', name: 'Landschaft', icon: 'terrain' },
+  { id: 'services', name: 'Dienste', icon: 'service' }, { id: 'parks', name: 'Parks & Deko', icon: 'park' }, { id: 'verkehr', name: 'Verkehr', icon: 'bus' }, { id: 'freizeitpark', name: 'Freizeitpark', icon: 'coaster' }, { id: 'zoo', name: 'Zoo', icon: 'paw' }, { id: 'terrain', name: 'Landschaft', icon: 'terrain' },
   { id: 'bulldoze', name: 'Abriss', icon: 'bulldoze' }, { id: 'plots', name: 'Grundstücke', icon: 'plot' }, { id: 'info', name: 'Info-Ansichten', icon: 'layers' },
 ];
 const SVC_ICON: Record<string, string> = { wind: 'wind', solar: 'sun', gas: 'factoryGas', pump: 'pump', tower: 'tower', police: 'service', fire: 'flame', clinic: 'cross', school: 'book', park: 'park', plaza: 'tree', sport: 'ball', coal: 'coal', waterworks: 'drop', sewage: 'sewage', landfill: 'trash', recycling: 'recycle', incinerator: 'flame', hospital: 'hospital', highschool: 'book', university: 'grad', pool: 'pool', island: 'roundabout' };
@@ -39,12 +41,12 @@ export class Hud {
   private toastBox: HTMLElement;
   private lastNotice = 0;
   private brush = 3;
-  private liveAcc = 0;
+  private liveAcc = 0; private wxVer = -1;
   onMainMenu: () => void = () => {};
 
-  pu: ParkUi;
+  pu: ParkUi; tu: TransitUi;
   constructor(public g: Game) {
-    this.pu = new ParkUi(this, g);
+    this.pu = new ParkUi(this, g); this.tu = new TransitUi(this, g);
     this.root = h(`<div id="hud">
       <div class="topbar">
         <div class="brand"><b>MEGA</b>CITY</div>
@@ -55,6 +57,7 @@ export class Hud {
           ${[1, 2, 3, 4, 6].map((z) => `<div class="dbar"><i id="d${z}" style="--c:#${ZONE_COLORS[z].toString(16).padStart(6, '0')}"></i><em>${'RGIBLF'[z - 1]}</em></div>`).join('')}
         </div>
         <div class="date"><span id="s-date">1. Januar 2027</span><small id="s-time">08:00 · Winter</small></div>
+        <button class="stat wchip" data-p="weather" title="Wetter"><em id="s-wx">☀️</em><div><span id="s-temp">18 °C</span><small id="s-wxn">Sonnig</small></div></button>
         <div class="speeds">
           <button data-sp="0">${icon('pause', 18)}</button><button data-sp="1">1×</button><button data-sp="2">2×</button><button data-sp="3">3×</button>
         </div>
@@ -132,6 +135,7 @@ export class Hud {
       else if (e.key === 'Escape') { if (g.photo) this.photo(false); else if (this.panel) this.openPanel(''); else { this.cat = ''; g.setTool({ kind: 'inspect' }); g.setInfo(''); this.renderTray(); } }
       else if (e.key === 'r' && (g.tool.kind === 'svc' || g.tool.kind === 'prop' || g.tool.kind === 'coaster')) g.rotateTool();
       else if (e.key === 'Delete') { g.deleteAtCursor(); e.preventDefault(); }
+      else if (e.key === 'Enter' && g.tool.kind === 'line') g.finishLine();
       else if (e.key === 'b') { g.setTool({ kind: 'bulldoze' }); this.cat = ''; this.renderTray(); }
     });
   }
@@ -154,10 +158,12 @@ export class Hud {
     else if (this.cat === 'zones') html = `<div class="trow">${[1, 2, 3, 4, 5, 6, 0].map((z) => card('z' + z, ZONE_ICON[z], z ? ZONE_NAMES[z] : 'Entfernen', z ? `Nachfrage ${c.st.demand[z]}` : 'Zonen löschen', t.kind === 'zone' && t.zone === z, z && !c.zoneUnlocked(z) ? `ab ${UNLOCK_ZONE[z]} Einw.` : '', z ? '#' + ZONE_COLORS[z].toString(16).padStart(6, '0') : '')).join('')}</div>`;
     else if (this.cat === 'supply' || this.cat === 'services') {
       const cat = this.cat === 'supply' ? 'versorgung' : 'dienste';
-      html = `<div class="trow">${SERVICES.filter((s) => s.cat === cat).map((s) => card('s' + s.id, SVC_ICON[s.id], s.name, eur(c.price(s.cost)), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}</div>`;
+      html = `<div class="trow">${SERVICES.filter((s) => s.cat === cat).map((s) => card('s' + s.id, SVC_ICON[s.id] || 'info', s.name, eur(c.price(s.cost)), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}</div>`;
     } else if (this.cat === 'parks') {
       html = `<div class="trow">${SERVICES.filter((s) => s.cat === 'parks' || s.cat === 'freizeit').map((s) => card('s' + s.id, SVC_ICON[s.id] || PARK_ICON[s.id], s.name, eur(s.cost), t.kind === 'svc' && t.id === s.id, c.svcUnlocked(s.id) ? '' : `ab ${s.unlock} Einw.`)).join('')}
         <span class="sep"></span>${PROPS.map((p) => card('p' + p.id, PROP_ICON[p.id], p.name, eur(p.cost), t.kind === 'prop' && t.id === p.id)).join('')}</div>`;
+    } else if (this.cat === 'verkehr') {
+      html = this.tu.tray(card);
     } else if (this.cat === 'freizeitpark' || this.cat === 'zoo') {
       html = this.pu.tray(this.cat, card) + this.pu.toolHint();
     } else if (this.cat === 'terrain') {
@@ -168,7 +174,7 @@ export class Hud {
     } else if (this.cat === 'info') {
       html = `<div class="trow">${INFO_VIEWS.map((v) => `<button class="chip ${g.info === v.id ? 'on' : ''}" data-info="${v.id}">${v.name}</button>`).join('')}</div>`;
     }
-    if ((t.kind === 'svc' || t.kind === 'prop') && html && this.cat !== 'freizeitpark' && this.cat !== 'zoo') html += `<div class="trow small"><button class="chip" id="rotbtn">${icon('rotate', 16)} Drehen (R)</button><span class="muted">${t.kind === 'svc' ? SVC[t.id].desc : PROPS.find((p) => p.id === t.id)!.desc}</span></div>`;
+    if ((t.kind === 'svc' || t.kind === 'prop') && html && this.cat !== 'freizeitpark' && this.cat !== 'zoo' && this.cat !== 'verkehr') html += `<div class="trow small"><button class="chip" id="rotbtn">${icon('rotate', 16)} Drehen (R)</button><span class="muted">${t.kind === 'svc' ? SVC[t.id].desc : PROPS.find((p) => p.id === t.id)!.desc}</span></div>`;
     if (t.kind === 'road') html += `<div class="trow small"><span class="muted">${ROADS[t.road].desc}. ${t.road === 5 ? 'Gerade von Hang zu Hang ziehen (mind. 3 Felder).' : 'Ziehen: Start → Ende. Über Wasser entstehen Brücken.'}</span></div>`;
     if (t.kind === 'roundabout') html += `<div class="trow small"><span class="muted">Tippe auf eine Kreuzung: Es entsteht ein Kreisverkehr mit grüner Mittelinsel – weniger Stau an großen Kreuzungen.</span></div>`;
     if (t.kind === 'zone') html += `<div class="trow small"><span class="muted">${t.zone ? 'Rechteck aufziehen – Zonen bis 4 Felder neben Straßen. Gebäude wachsen bei Nachfrage.' : 'Rechteck aufziehen, um Zonen und ihre Gebäude zu entfernen.'}</span></div>`;
@@ -185,6 +191,7 @@ export class Hud {
       else if (k[0] === 's') tool = { kind: 'svc', id: k.slice(1), rot: 0, theme: SVC[k.slice(1)].pk ? this.pu.theme : undefined };
       else if (k[0] === 'C') tool = { kind: 'coaster', type: k.slice(1), rot: 1, theme: this.pu.theme };
       else if (k[0] === 'E') tool = { kind: 'encl', biome: k.slice(1) as 'grasland' };
+      else if (k[0] === 'L') tool = { kind: 'line', mode: k.slice(1) as 'bus', stops: [] };
       else if (k[0] === 'p') tool = { kind: 'prop', id: k.slice(1), rot: 0 };
       else if (k === 'tree+' || k === 'tree-') tool = { kind: 'trees', add: k === 'tree+', size: this.brush };
       else if (k[0] === 't') tool = { kind: 'terra', mode: k.slice(1) as 'raise', size: this.brush };
@@ -197,7 +204,7 @@ export class Hud {
     const br = $<HTMLInputElement>('#brush', tray);
     if (br) br.oninput = () => { this.brush = +br.value; $('#brushv', tray).textContent = `${this.brush * CELL * 2} m`; const tt = g.tool; if (tt.kind === 'terra' || tt.kind === 'trees') tt.size = this.brush; };
     const rb = $('#rotbtn', tray); if (rb) rb.onclick = () => g.rotateTool();
-    this.pu.bindTray(tray);
+    this.pu.bindTray(tray); this.tu.bindTray(tray);
   }
 
   setHint(text: string, ok: boolean) { const e = $('#hint', this.root); e.textContent = text; e.className = 'hint' + (text ? ' show' : '') + (ok ? '' : ' bad'); }
@@ -228,6 +235,7 @@ export class Hud {
     const c = this.g.c;
     const hh = Math.floor(c.tod), mm = Math.floor((c.tod - hh) * 60);
     if (this.panel === 'inspect' && (this.g.selected?.kind === 'guest' || this.g.selected?.kind === 'animal') && (this.liveAcc += 1 / 60) > 1) { this.liveAcc = 0; this.renderPanel(); }
+    { const wx = this.g.c.wx; if (this.wxVer !== wx.version + wx.cur.temp) { this.wxVer = wx.version + wx.cur.temp; $('#s-wx', this.root).innerHTML = icon(WEATHER[wx.cur.type].svg, 24); $('#s-temp', this.root).textContent = wx.cur.temp + ' °C'; $('#s-wxn', this.root).textContent = WEATHER[wx.cur.type].name; } }
     $('#s-time', this.root).textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${SEASONS[c.season]}`;
   }
 
@@ -235,7 +243,8 @@ export class Hud {
     if (!text) return;
     const t = h(`<div class="toast ${kind}">${text}</div>`);
     this.toastBox.appendChild(t);
-    while (this.toastBox.children.length > 4) this.toastBox.firstElementChild!.remove();
+    const max = innerHeight < 560 ? 2 : 4;
+    while (this.toastBox.children.length > max) this.toastBox.firstElementChild!.remove();
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, 4200);
   }
 
@@ -253,6 +262,7 @@ export class Hud {
     const el = $('#panel', this.root);
     const p = this.panel;
     el.classList.toggle('open', !!p);
+    document.body.classList.toggle('panel-open', !!p);
     if (!p) { el.innerHTML = ''; return; }
     const head = (title: string, ic: string) => `<header>${icon(ic)}<h2>${title}</h2><button class="x" data-close>${icon('close')}</button></header>`;
     let body = '';
@@ -265,6 +275,9 @@ export class Hud {
     else if (p === 'policies') body = head('Verordnungen', 'policy') + this.policiesHtml();
     else if (p === 'saves') body = head('Speichern', 'save') + `<div id="slots">Lade …</div>`;
     else if (p === 'wishes') body = head('Fan-Wünsche & Roadmap', 'heart') + wishesHtml();
+    else if (p === 'lines') body = head('Linien & Nahverkehr', 'route') + this.tu.linesHtml();
+    else if (p === 'tourism') body = head('Tourismus', 'camera') + this.tu.tourismHtml();
+    else if (p === 'weather') body = head('Wetter & Ereignisse', 'cloud') + this.tu.weatherHtml();
     // keep slider focus while dragging
     const active = document.activeElement as HTMLInputElement | null;
     if (active && el.contains(active) && active.type === 'range') return;
@@ -285,10 +298,10 @@ export class Hud {
       if (b.kind === 'svc') {
         const d = SVC[b.svc];
         const eff = d.effect === 'power' ? `Liefert ${d.amount} MW Strom` : d.effect === 'water' ? `Liefert ${d.amount} m³ Wasser/Tag` : d.effect === 'sewage' ? `Reinigt ${d.amount} m³ Abwasser/Tag` : d.effect === 'garbage' ? `${d.amount} t Müll/Tag${d.power ? ` · ${d.power} MW Strom` : ''}` : `Wirkt im Umkreis von ${d.radius * CELL} m`;
-        return `<header>${icon(SVC_ICON[b.svc])}<h2>${businessName(b, c.name)}</h2>${close}</header>
+        return `<header>${icon(SVC_ICON[b.svc] || TR_ICON[b.svc] || 'info')}<h2>${businessName(b, c.name)}</h2>${close}</header>
           <p class="muted">${d.name !== businessName(b, c.name) ? `<b>${d.name}</b> · ` : ''}${d.desc}</p>
           ${b.svc === 'landfill' ? `<div class="meter"><span>Füllstand</span><div><i style="width:${Math.min(100, (b.fill || 0) / (d.storage || 1) * 100)}%"></i></div><b>${Math.round((b.fill || 0) / (d.storage || 1) * 100)} %</b></div>` : ''}
-          <div class="kv"><span>Wirkung</span><b>${eff}</b></div>
+          ${d.tr ? '' : `<div class="kv"><span>Wirkung</span><b>${eff}</b></div>`}${this.tu.stopHtml(b)}
           <div class="kv"><span>Unterhalt</span><b>${eur(d.upkeep * c.serviceBudget / 100)}/Monat</b></div>
           <div class="kv"><span>Arbeitsplätze</span><b>${d.jobs}</b></div>
           <div class="kv"><span>Gebaut</span><b>Tag ${b.born}</b></div>
@@ -441,6 +454,7 @@ export class Hud {
       <h3>Sound</h3>
       <div class="slider"><span>Musik</span><input type="range" min="0" max="100" value="${Math.round(audio.musicVol * 100)}" id="vmus"><b>${Math.round(audio.musicVol * 100)} %</b></div>
       <div class="slider"><span>Effekte</span><input type="range" min="0" max="100" value="${Math.round(audio.sfxVol * 100)}" id="vsfx"><b>${Math.round(audio.sfxVol * 100)} %</b></div>
+      <label class="toggle"><input type="checkbox" id="autores" ${this.g.sc.autoRes ? 'checked' : ''}> Automatische Auflösung (hält das Spiel flüssig)</label>
       <h3>Stadt</h3><div class="slider"><span>Name</span><input type="text" id="cityname" value="${this.g.c.name.replace(/"/g, '&quot;')}" maxlength="28"></div>
       <button class="btn" data-m="wishes">${icon('heart', 16)} Fan-Wünsche & Roadmap</button>
       ${platform.app ? `<button class="btn" data-m="update">${icon('update', 16)} Nach Updates suchen</button>` : ''}
@@ -453,6 +467,9 @@ export class Hud {
   private bindPanel(el: HTMLElement) {
     const g = this.g, c = g.c;
     this.pu.bind(el);
+    const ar = $<HTMLInputElement>('#autores', el); if (ar) ar.onchange = () => { g.sc.autoRes = ar.checked; if (!ar.checked) g.sc.renderer.setPixelRatio(g.sc.prMax); saveSetting('autoRes', ar.checked); };
+    if (this.panel === 'lines') this.tu.bindLines(el);
+    this.tu.bindStop(el);
     el.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((i) => i.oninput = () => { c.taxes[+i.dataset.tax!] = +i.value; i.nextElementSibling!.textContent = i.value + ' %'; });
     el.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((i) => i.onchange = () => this.renderPanel());
     const sb = $<HTMLInputElement>('#svcbud', el); if (sb) { sb.oninput = () => { c.serviceBudget = +sb.value; sb.nextElementSibling!.textContent = sb.value + ' %'; }; sb.onchange = () => { g.sim.updateFields(true); this.renderPanel(); }; }

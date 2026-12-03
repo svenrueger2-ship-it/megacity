@@ -21,7 +21,7 @@ export const ZONE_NAMES = ['', 'Wohngebiet', 'Gewerbe', 'Industrie', 'Büro', 'L
 export const ZONE_COLORS = [0x000000, 0x4ade80, 0x60a5fa, 0xfbbf24, 0xc084fc, 0xa3e635, 0xf472b6];
 export const ZONES = 6; // highest zone id
 
-export const enum Road { None = 0, Street = 1, Avenue = 2, Highway = 3, Path = 4, Tunnel = 5, Bike = 6, Pedestrian = 7 }
+export const enum Road { None = 0, Street = 1, Avenue = 2, Highway = 3, Path = 4, Tunnel = 5, Bike = 6, Pedestrian = 7, Rail = 8, Crossing = 9 }
 
 export interface RoadDef { id: Road; name: string; cost: number; upkeep: number; capacity: number; speed: number; width: number; cars: boolean; desc: string; walk: boolean; zoneable: boolean }
 export const ROADS: Record<number, RoadDef> = {
@@ -31,6 +31,8 @@ export const ROADS: Record<number, RoadDef> = {
   4: { id: 4, name: 'Fußweg', cost: 40, upkeep: 0.5, capacity: 0, speed: 0, width: 3, cars: false, walk: true, zoneable: false, desc: 'Gehweg ohne Autos – erschließt Parks, keine Zonen' },
   5: { id: 5, name: 'Tunnel', cost: 900, upkeep: 9, capacity: 4, speed: 18, width: 8, cars: true, walk: false, zoneable: false, desc: 'Straße durch den Berg – gerade Linie, Gelände bleibt unverändert' },
   6: { id: 6, name: 'Radweg', cost: 60, upkeep: 0.8, capacity: 0, speed: 0, width: 4, cars: false, walk: true, zoneable: false, desc: 'Für Radfahrer und Fußgänger – Bürger ohne Auto radeln schneller ans Ziel' },
+  8: { id: 8, name: 'Bahngleis', cost: 320, upkeep: 3, capacity: 0, speed: 0, width: 5, cars: false, walk: false, zoneable: false, desc: 'Schotterbett mit Schienen für Züge – kreuzt Straßen als Bahnübergang, führt über Wasser als Brücke' },
+  9: { id: 9, name: 'Bahnübergang', cost: 120, upkeep: 3, capacity: 2, speed: 9, width: 7, cars: true, walk: true, zoneable: false, desc: 'Straße kreuzt Gleise – Autos warten, wenn ein Zug kommt' },
   7: { id: 7, name: 'Fußgängerzone', cost: 180, upkeep: 2, capacity: 0, speed: 0, width: 8, cars: false, walk: true, zoneable: true, desc: 'Autofrei, Zonen erlaubt – Gewerbe und Freizeit profitieren (+Grundstückswert)' },
 };
 

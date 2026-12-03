@@ -8,7 +8,7 @@ import { Geo, glowMaterial } from './geo';
 
 const TS = 128;          // tile size px
 const PX = TS / CELL;    // px per metre
-const TYPES = 7, ROWS = TYPES * 2; // 16 masks per type, 8 tiles per row
+const TYPES = 9, ROWS = TYPES * 2; // 16 masks per type, 8 tiles per row
 
 function drawTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, type: number, mask: number) {
   const con = (d: number) => (mask >> d) & 1;
@@ -32,7 +32,24 @@ function drawTile(ctx: CanvasRenderingContext2D, ox: number, oy: number, type: n
   const noise = (alpha: number) => {
     for (let i = 0; i < 260; i++) { ctx.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${alpha * Math.random()})`; ctx.fillRect(Math.random() * TS, Math.random() * TS, 2, 2); }
   };
-  if (type === 6) { // bike path: red asphalt lane with white edge + bike symbols
+  const rails = (gauge: number) => { // sleepers + two steel rails along every connected arm
+    for (let d = 0; d < 4; d++) if (con(d) || n === 0) {
+      const vert = d % 2 === 0, sgn = d === 0 || d === 1 ? 1 : -1;
+      for (let s = 0.4; s < 4.2; s += 0.75) { const p = 4 + sgn * s; if (vert) R(2.2, p - 0.17, 5.8, p + 0.17, '#6b4f36'); else R(p - 0.17, 2.2, p + 0.17, 5.8, '#6b4f36'); }
+      for (const o of [-gauge / 2, gauge / 2]) { if (vert) R(4 + o - 0.09, d === 0 ? 4 : 0, 4 + o + 0.09, d === 0 ? 8 : 4, '#cbd5e1'); else R(d === 1 ? 4 : 0, 4 + o - 0.09, d === 1 ? 8 : 4, 4 + o + 0.09, '#cbd5e1'); }
+    }
+  };
+  if (type === 8) { // rail: gravel bed, sleepers, rails
+    ctx.clearRect(0, 0, TS, TS);
+    arms(1.4, '#77736b'); arms(1.7, '#9a948a');
+    for (let i = 0; i < 500; i++) { const g = 110 + Math.random() * 60; ctx.fillStyle = `rgba(${g},${g - 4},${g - 10},0.6)`; ctx.fillRect(Math.random() * TS, Math.random() * TS, 2, 2); }
+    ctx.save(); ctx.beginPath(); ctx.rect(1.7 * PX, 1.7 * PX, 4.6 * PX, 4.6 * PX); for (let d = 0; d < 4; d++) if (con(d)) { if (d === 0) ctx.rect(1.7 * PX, 4 * PX, 4.6 * PX, 4 * PX); if (d === 2) ctx.rect(1.7 * PX, 0, 4.6 * PX, 4 * PX); if (d === 1) ctx.rect(4 * PX, 1.7 * PX, 4 * PX, 4.6 * PX); if (d === 3) ctx.rect(0, 1.7 * PX, 4 * PX, 4.6 * PX); } ctx.clip();
+    rails(1.45); ctx.restore();
+  } else if (type === 9) { // level crossing: asphalt with rails, red-white markings
+    R(0, 0, CELL, CELL, '#3d4249'); noise(0.08);
+    rails(1.45);
+    for (const y of [0.4, 7.6]) for (let x = 0; x < 8; x += 1) R(x, y - 0.15, x + 0.5, y + 0.15, x % 2 ? '#ef4444' : '#f8fafc');
+  } else if (type === 6) { // bike path: red asphalt lane with white edge + bike symbols
     ctx.clearRect(0, 0, TS, TS);
     arms(1.9, '#8a857b'); arms(2.1, '#b5473a'); noise(0.08);
     for (let d = 0; d < 4; d++) if (con(d)) { if (d % 2 === 0) dash(4, 4, 4, d === 0 ? 8.5 : -0.5, '#f1f5f9', 0.1, 0.8, 0.8); else dash(4, 4, d === 1 ? 8.5 : -0.5, 4, '#f1f5f9', 0.1, 0.8, 0.8); }
@@ -107,7 +124,7 @@ export function roadAtlas(): THREE.Texture {
   return t;
 }
 
-const grp = (r: number) => r === 4 || r === 6 ? 1 : 0;
+const grp = (r: number) => r === 4 || r === 6 ? 1 : r === 8 ? 2 : 0;
 
 export class RoadView {
   group = new THREE.Group();
@@ -131,9 +148,22 @@ export class RoadView {
       const nx = x + DIRS[d][0], nz = z + DIRS[d][1];
       if (!c.inside(nx, nz)) continue;
       const o = c.road[nz * N + nx];
-      if (o && (grp(o) === grp(r) || o === 7 || r === 7)) m |= 1 << d; // paths connect to paths, roads to roads; plazas merge with both
+      if (o && (grp(o) === grp(r) || (o === 7 && r !== 8) || (r === 7 && o !== 8) || (r === 8 && o === 9) || (r === 9 && o === 8))) m |= 1 << d; // paths connect to paths, roads to roads; plazas merge with both
     }
     return m;
+  }
+  /** rails, sleepers and crossbuck signs on a level crossing */
+  private crossing(g: Geo, x: number, z: number) {
+    const c = this.c, isR = (xx: number, zz: number) => c.inside(xx, zz) && (c.road[zz * N + xx] === 8 || c.road[zz * N + xx] === 9);
+    const alongX = isR(x - 1, z) || isR(x + 1, z);
+    const cx = (x + 0.5) * CELL, cz = (z + 0.5) * CELL, h = c.t.cellAvg(x, z) + 0.12;
+    for (const o of [-0.72, 0.72]) alongX ? g.box(cx, h, cz + o, CELL, 0.1, 0.12, 0xcbd5e1) : g.box(cx + o, h, cz, 0.12, 0.1, CELL, 0xcbd5e1);
+    for (const sx of [-1, 1]) {
+      const px = alongX ? cx + sx * 3.4 : cx + sx * 3.7, pz = alongX ? cz + sx * 3.7 : cz + sx * 3.4;
+      g.box(px, h, pz, 0.12, 2.8, 0.12, 0xe5e7eb);
+      g.box(px, h + 2.4, pz, alongX ? 0.06 : 1.1, 0.16, alongX ? 1.1 : 0.06, 0xef4444); g.box(px, h + 2.4, pz, alongX ? 0.06 : 0.16, 1.1, alongX ? 0.16 : 0.06, 0xef4444);
+      g.box(px, h + 1.6, pz, 0.25, 0.25, 0.25, 0xff3b30, { glow: 0.6 });
+    }
   }
   update(terrainVersion: number) {
     if (this.ver === this.c.roadsVersion && this.terrainVer === terrainVersion) return;
@@ -153,7 +183,8 @@ export class RoadView {
         this.hiddenCells[ti] = portalDir < 0 && under ? 1 : 0;
         if (portalDir < 0) { if (!under) this.tunnelCover(bg, x, z, mask); continue; }
       } else this.hiddenCells[z * N + x] = 0;
-      const k = (r - 1) * 16 + mask;
+      const k = (r === 9 ? 0 : r - 1) * 16 + mask; // level crossing: street tile + rail geometry
+      if (r === 9) this.crossing(bg, x, z);
       const u0 = (k % 8) / 8, v0 = Math.floor(k / 8) / ROWS, du = 1 / 8, dv = 1 / ROWS;
       const e = 0.5 / (TS * 8), ev = 0.5 / (TS * ROWS); // avoid bleeding
       const water = t.isWater(x, z);

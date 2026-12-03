@@ -1,0 +1,56 @@
+[size=6][b]PROJECT MEGACITY – Patch 0.6.0 „Verkehr, Tourismus & Wetter“[/b][/size]
+*03.12.2026*
+
+Phase 6 ist da: Bus und Bahn, Fähren und Flughafen, Touristen aus aller Welt – und ein Wetter, das die Stadt wirklich verändert.
+
+[size=5][b]Neu[/b][/size]
+[size=4][b]Öffentlicher Nahverkehr[/b][/size]
+[list]
+[*][b]5 Verkehrsmittel:[/b] Bus, Straßenbahn, U-Bahn, Zug und Fähre
+[*][b]Linien anlegen:[/b] im Bereich [b]Verkehr[/b] „Buslinie anlegen“ (usw.) wählen, Haltestellen der Reihe nach anklicken, [b]Enter[/b] oder „Fertig“ – die Linie fährt als Ring
+[*][b]Busse[/b] fahren im normalen Verkehr und stehen mit im Stau, [b]Straßenbahnen[/b] fahren am Stau vorbei, [b]U-Bahnen[/b] unterirdisch zwischen den Stationen, [b]Züge[/b] auf Gleisen, [b]Fähren[/b] übers Wasser
+[*][b]Bürger steigen wirklich ein:[/b] Sie warten sichtbar an der Haltestelle, fahren mit und steigen am Ziel aus. Jede Fahrt mit Bus & Bahn ist ein Auto weniger auf der Straße
+[*]Bei [b]Stau[/b] und [b]schlechtem Wetter[/b] nehmen mehr Bürger den Nahverkehr – Bürger ohne Auto fast immer
+[*][b]Linien-Verwaltung:[/b] Fahrzeuge (−/+), Fahrpreis, Farbe, Name, Fahrgäste, Einnahmen, Kosten, Gewinn, Pausieren, Löschen
+[*][b]Neue Gebäude:[/b] Bushaltestelle, Busbahnhof (Depot), Tramhaltestelle, Straßenbahndepot, U-Bahn-Station, Bahnhof, Hafen, Flughafen, Winterdienst
+[*][b]Bahngleise[/b] mit Brücken über Wasser und [b]Bahnübergängen[/b] mit Andreaskreuz: Kommt ein Zug, warten die Autos
+[*]Neue Info-Ansicht [b]ÖPNV-Abdeckung[/b]
+[/list]
+
+[size=4][b]Tourismus[/b][/size]
+[list]
+[*][b]Außenverbindungen:[/b] Gleis vom Bahnhof bis zum Kartenrand bringt [b]Fernzüge[/b], ein Hafen am offenen Wasser [b]Kreuzfahrtschiffe[/b], der [b]Flughafen[/b] landende und startende Flugzeuge
+[*]Jede Verbindung bringt mehr [b]Touristen[/b] in die Stadt
+[*][b]Tourismus-Übersicht:[/b] Touristen, Einnahmen, Anziehungskraft, Hotelbetten, Anreise nach Verkehrsmittel und alle Verbindungen auf einen Blick
+[/list]
+
+[size=4][b]Wetter[/b][/size]
+[list]
+[*][b]9 Wetterlagen:[/b] Sonnig, Heiter, Bewölkt, Regen, Gewitter (mit Blitz und Donner), Schnee, Nebel, Sturm, Hitzewelle – passend zur Jahreszeit
+[*][b]3-Tage-Vorhersage[/b] – Wetteranzeige oben in der Leiste
+[*][b]Sichtbar:[/b] Regen und Schneeflocken, dunkle Wolken, Nebel, nasse Straßen, [b]Schnee bleibt auf Wiesen und Dächern liegen[/b]
+[*][b]Folgen:[/b] Verkehr langsamer bei Regen, Nebel und Schnee · Windräder liefern bei Sturm mehr · Solar bei Wolken weniger · Hitze erhöht den Wasserverbrauch · Parks, Zoos und Touristen bleiben bei Regen weg · Nebel bremst den Flugverkehr
+[*][b]Winterdienst[/b] räumt im Umkreis die Straßen
+[/list]
+
+[size=4][b]Ereignisse[/b][/size]
+[list]
+[*][b]Blitzbrände[/b] bei Gewitter (Feuerwachen löschen), [b]Sturmschäden[/b] an Bäumen, [b]Stromausfall[/b], [b]Grippewelle[/b], [b]Stadtfest[/b] (+40 % Touristen) und [b]Stadtmarathon[/b]
+[/list]
+
+[size=4][b]Sonstiges[/b][/size]
+[list]
+[*]Hauptmenü: Die Vorzeige-Stadt hat jetzt eine Buslinie
+[*]Fan-Wünsche erfüllt: Nahverkehr, Wetter mit Folgen, Bahnübergänge, Touristen per Zug/Schiff/Flugzeug, Ereignisse
+[/list]
+
+[size=4][b]Android-Optimierung[/b][/size]
+[list]
+[*]Komplett überarbeitete Handy-Darstellung – Werkzeugleiste zweispaltig, Bau-Leiste kompakt zwischen Leiste und Kamera, Panels in voller Höhe, Hinweise/Toasts verdecken nichts mehr
+[*]Hauptmenü kompakt – kleine Feature-Kacheln, „Stadt gründen“ bleibt immer sichtbar, Formular scrollbar
+[*]Automatische Auflösung hält die Bildrate stabil (abschaltbar unter Grafik), Standard-Grafik passend zum Gerät, Wetter-Effekte skalieren mit der Qualität
+[*]Größere Touch-Ziele; Achterbahn-Teile per Tippen erst Vorschau, zweites Tippen baut
+[/list]
+
+[size=5][b]Hinweis[/b][/size]
+Kommt automatisch per Live-Update – Android- und Windows-App müssen nicht neu installiert werden. [b]Entf[/b] entfernt weiterhin das Objekt unter der Maus.

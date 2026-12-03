@@ -25,6 +25,9 @@ export class Sim {
   constructor(public c: City) {}
 
   /** coverage/pollution/land value fields – rebuilt when buildings changed (at most every 2 days) */
+  /** tourism multiplier from outside connections (road, rail, sea, air) */
+  connections() { return this.c.tr.connectionFactor(); }
+
   updateFields(force = false) {
     const c = this.c, f = this.f;
     const ver = c.buildVersion + c.propsVersion * 1e6 + c.roadsVersion * 1e9;
@@ -82,6 +85,8 @@ export class Sim {
   day() {
     const c = this.c, st = c.st;
     this.updateFields();
+    c.wx.day(this.f.fire);
+    const wx = c.wx;
     const season = c.season, f = this.f;
     const pi = c.priceIndex;
 
@@ -96,6 +101,9 @@ export class Sim {
       if (s.effect === 'power') {
         let amt = s.amount;
         if (s.id === 'wind' && c.t.cellAvg(b.x, b.z) > 25) amt *= 1.3;
+        if (s.id === 'wind') amt *= wx.windPower();
+        if (s.id === 'solar') amt *= wx.solarPower();
+        if (wx.hasEvent('blackout')) amt *= 0.7;
         if (s.id === 'solar' && season === 0) amt *= 0.5;
         powerCap += amt * eff;
       }
@@ -131,11 +139,12 @@ export class Sim {
     if (c.t.preset === 'kueste') attraction += 4;
     const hotelBeds = capBy[Zone.Leisure] * 2.5;
     let tourists = Math.min(attraction * 140, 150 + hotelBeds * 30) * (c.policy('tourism') ? 1.4 : 1) * (c.phase === 'crisis' ? 0.7 : c.phase === 'boom' ? 1.15 : 1);
-    tourists *= [0.6, 1.0, 1.5, 0.9][season];
-    st.tourists = Math.round(tourists);
+    tourists *= [0.6, 1.0, 1.5, 0.9][season] * wx.tourism() * this.connections();
+    st.tourists = Math.round(tourists); st.attraction = Math.round(attraction * 10) / 10;
+    { const L = c.tr.links(), w = [L.road ? 0.45 : 0.25, L.rail ? 0.5 : 0, L.sea ? 0.35 : 0, L.air ? 0.9 : 0], tot = w.reduce((a, b) => a + b, 0); st.touristsBy = w.map((x) => Math.round(st.tourists * x / tot)); }
 
     // --- power / water / sewage assignment (oldest buildings first)
-    const wFactor = (season === 2 ? 1.25 : 1) * (c.policy('water') ? 0.8 : 1), pFactor = (season === 0 ? 1.3 : 1) * (c.policy('energy') ? 0.8 : 1);
+    const wFactor = (season === 2 ? 1.25 : 1) * (c.policy('water') ? 0.8 : 1) * wx.waterUse(), pFactor = (season === 0 ? 1.3 : 1) * (c.policy('energy') ? 0.8 : 1);
     let pu = 0, wu = 0, su = 0;
     // small towns (< 400 inhabitants) do not need sewage treatment / garbage collection yet
     const sewReq = st.pop >= 400 || sewageCap > 0, garbReq = st.pop >= 300 || garbageCap > 0;
@@ -195,7 +204,7 @@ export class Sim {
     let hapSum = 0, hapW = 0, powerShort = 0, waterShort = 0, sewShort = 0, garbShort = 0;
     const flowPen = st.trafficFlow < 60 ? (60 - st.trafficFlow) / 3 : 0;
     const edu = [0, 0, 0, 0], classes = [0, 0, 0], needSum = new Array(8).fill(0);
-    const healthPolicy = c.policy('health') ? 6 : 0;
+    const healthPolicy = (c.policy('health') ? 6 : 0) - (wx.hasEvent('flu') ? 12 : 0);
     for (const b of c.buildings) {
       if (!b || b.kind !== 'zone') continue;
       const i = (b.z + (b.d >> 1)) * N + b.x + (b.w >> 1);
@@ -248,6 +257,8 @@ export class Sim {
       if ((b.garbage || 0) > 60) { add('Müll wird nicht abgeholt', -Math.min(20, (b.garbage || 0) / 12)); garbShort++; }
       if (b.type !== Zone.Ind && b.type !== Zone.Farm) add('Verschmutzung', -Math.min(30, f.pollution[i] * 4));
       if (T[b.type] > 9) add(`Steuern ${T[b.type]} %`, -(T[b.type] - 9) * 3);
+      if (wx.happiness()) add(`Wetter: ${wx.w.name}`, wx.happiness());
+      if (wx.hasEvent('fest')) add('Stadtfest', 5);
       if (T[b.type] < 9) add(`Steuern ${T[b.type]} %`, (9 - T[b.type]) * 2);
       if (c.phase === 'crisis') add('Wirtschaftskrise', -6);
       if (c.acc[i] > 4) add('Keine Straßenanbindung', -50);
@@ -320,6 +331,8 @@ export class Sim {
     // theme parks & zoos: real guest spending is booked live, costs daily (park/leisure.ts)
     { const vg = venueGraph(c); c.lz.day(new Map(vg.list.map((g) => [g.gate.id, g.contents]))); }
     st.incomeM += st.incomeParks; st.expenseM += st.expenseParks;
+    c.tr.day();
+    st.incomeM += st.transitIncome; st.expenseM += st.transitCost;
 
     // land prices & real estate market
     let lv = 0, ln = 0; for (const b of c.buildings) if (b && b.kind === 'zone' && b.type === Zone.Res) { lv += f.land[(b.z) * N + b.x]; ln++; }

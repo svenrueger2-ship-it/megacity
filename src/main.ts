@@ -22,6 +22,7 @@ const game = new Game(canvas, {
   select: (s) => hud?.select(s),
   preview: (t, ok) => hud?.setHint(t, ok),
   tick: () => hud?.refresh(),
+  openLines: (id?: number) => { if (!hud) return; if (id !== undefined) { hud.tu.sel = id; game.tv2.highlight = id; } hud.openPanel('lines'); },
 });
 hud = new Hud(game);
 bindInput(game, canvas);
@@ -58,8 +59,9 @@ async function showMenu() {
   game.menuMode = true; game.cam.orbit = 0.035;
   if (!game.tv) {
     game.newWorld(Math.floor(Math.random() * 1e6), MAP_PRESETS[Math.floor(Math.random() * 4)].id, { name: SHOW_NAMES[Math.floor(Math.random() * SHOW_NAMES.length)], mode: 'sandbox' });
-    const sc = buildShowcase(game); game.cam.jump(sc.cx, sc.cz, 420); game.cam.snap(); warmPark(game);
     game.c.tod = 16.5;
+    // the town is built in the background while the menu is already usable
+    buildShowcase(game).then((sc) => { if (sc && game.menuMode) { game.cam.jump(sc.cx, sc.cz, 420); warmPark(game); } });
   }
   game.setTool({ kind: 'inspect' }); game.setInfo('');
   hud.root.classList.add('hidden'); hud.panel = ''; hud.renderPanel();
@@ -105,7 +107,7 @@ const FEATURES: [string, string, string][] = [
   ['home', 'Stadt bauen', '7 Zonenarten, über 160 Gebäudemodelle, Tunnel, Kreisverkehre, Firmen mit Namen'],
   ['coaster', 'Freizeitpark', 'Achterbahnen Stück für Stück bauen – mit echter Physik, G-Kräften und Mitfahrkamera'],
   ['paw', 'Zoo', '18 Tierarten mit Gehegen, Pflege, Nachwuchs und eigenem Verhalten'],
-  ['people', 'Lebendige Welt', 'Bürger mit Tagesablauf, Parkbesucher mit Wünschen, Wirtschaft mit Krisen und Boom'],
+  ['bus', 'Verkehr & Wetter', 'Bus, Tram, U-Bahn, Züge, Fähren und Flughafen – dazu Regen, Schnee, Gewitter und Stadtfeste'],
 ];
 function showcaseHtml() {
   return `<div class="mshow">
@@ -207,8 +209,12 @@ document.addEventListener('visibilitychange', () => { if (audio.ctx) { if (docum
   const mv = await loadSetting<number>('musicVol'), sv = await loadSetting<number>('sfxVol');
   if (mv !== undefined) audio.musicVol = mv; if (sv !== undefined) audio.sfxVol = sv;
   const q = await loadSetting<Quality>('quality');
+  const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
   if (q) game.sc.setQuality(q);
-  else if (/Android|iPhone|iPad/i.test(navigator.userAgent)) game.sc.setQuality('mittel');
+  else if (mobile) game.sc.setQuality(mem <= 3 ? 'niedrig' : 'mittel');
+  const ar = await loadSetting<boolean>('autoRes'); if (ar !== undefined) game.sc.autoRes = ar;
+  document.body.classList.toggle('touch', mobile);
   requestAnimationFrame(loop);
   const m = location.hash.match(/continue=(\w+)/);
   if (m && await loadGame(game, m[1] as SaveMeta['slot'])) { history.replaceState(null, '', location.pathname); startGame(); hud.toast(`Aktualisiert auf Version ${GAME_VERSION}`, 'good'); }

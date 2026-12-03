@@ -5,6 +5,8 @@ import { Terrain } from '../world/terrain';
 import { SVC, ZONE_COST, PROP, UNLOCK_ROAD, UNLOCK_ZONE, MONTHS, seasonOfMonth, LoanDef, plotPrice } from './defs';
 import { Rng } from '../core/rng';
 import { Leisure, isPath } from '../park/leisure';
+import { Weather } from './weather';
+import { Transit } from '../transit/transit';
 
 export interface Building {
   id: number; kind: 'zone' | 'svc';
@@ -79,12 +81,16 @@ export class City {
     sewage: 0, sewageCap: 0, healthCap: 0, health: 0,
     edu: [0, 0, 0, 0], classes: [0, 0, 0], needs: [0, 0, 0, 0, 0, 0, 0, 0],
     wage: 2400, landPrice: 120, realEstate: 100, tourists: 0, tourismIncome: 0, policyCost: 0,
-    incomeLeisure: 0, incomeParks: 0, expenseParks: 0,
+    incomeLeisure: 0, incomeParks: 0, expenseParks: 0, transitRiders: 0, transitIncome: 0, transitCost: 0, transitShare: 0, attraction: 0, touristsBy: [0, 0, 0, 0] as number[],
     history: [] as { day: number; pop: number; money: number; happy: number }[],
   };
 
   /** theme parks, zoos, coasters, animals */
   lz: Leisure = new Leisure(this);
+  /** weather & events */
+  wx: Weather = new Weather(this);
+  /** public transport lines & outside connections */
+  tr: Transit = new Transit(this);
 
   constructor(t: Terrain) { this.t = t; }
 
@@ -196,6 +202,12 @@ export class City {
       if (this.lz.encl[i] >= 0) { reason = 'Gehege im Weg'; break; }
       const tr = this.lz.track.get(i);
       if (tr && type !== Road.Tunnel && tr.some((e) => e.y0 < this.t.cellMax(x, z) + (isPath(type) ? 3.2 : 6))) { reason = 'Achterbahn im Weg (zu niedrig)'; break; }
+      if (type === Road.Rail && cur && cur !== Road.Rail && cur !== Road.Crossing && !(cur === Road.Street || cur === Road.Avenue)) { reason = cur === Road.Highway ? 'Gleise können keine Schnellstraße kreuzen – Brücke über Wasser oder andere Route' : `Gleise können ${ROADS[cur].name} nicht kreuzen`; break; }
+      if (type !== Road.Rail && (cur === Road.Rail || cur === Road.Crossing)) {
+        if (type === Road.Street || type === Road.Avenue) { if (cur === Road.Rail) cost += ROADS[Road.Crossing].cost; continue; }
+        reason = `${ROADS[type].name} kann keine Gleise kreuzen – nur Straße oder Allee (Bahnübergang)`; break;
+      }
+      if (type === Road.Rail && (cur === Road.Street || cur === Road.Avenue)) { if (this.t.isWater(x, z)) { reason = 'Bahnübergang nicht auf Brücken'; break; } cost += ROADS[Road.Crossing].cost; continue; }
       if (type === Road.Tunnel) {
         if (this.t.isWater(x, z)) { reason = 'Tunnel nicht unter Wasser'; break; }
         if (b) { reason = 'Gebäude im Weg'; break; }
@@ -228,6 +240,9 @@ export class City {
       const i = z * N + x;
       const b = this.building(x, z);
       if (b) this.removeBuilding(b);
+      const cur = this.road[i];
+      // rails crossing streets become level crossings
+      if ((type === Road.Rail && (cur === Road.Street || cur === Road.Avenue || cur === Road.Crossing)) || (type !== Road.Rail && (cur === Road.Rail || cur === Road.Crossing))) { this.road[i] = Road.Crossing; this.zone[i] = 0; continue; }
       this.road[i] = type; this.zone[i] = 0; this.t.trees[i] = 0;
       // gentle grading: pull the 4 corners towards their mean so roads do not look broken
       if (!this.t.isWater(x, z)) {
@@ -309,7 +324,7 @@ export class City {
     const bx = x - Math.floor((w - 1) / 2), bz = z - Math.floor((d - 1) / 2);
     const res = { ok: false, reason: '', cost: this.price(s.cost), x: bx, z: bz, w, d, rot };
     if (!this.svcUnlocked(id)) { res.reason = `Freigeschaltet ab ${s.unlock} Einwohnern`; return res; }
-    let minH = 1e9, maxH = -1e9, road = false, water = false, path = false;
+    let minH = 1e9, maxH = -1e9, road = false, water = false, path = false, rail = false;
     for (let zz = bz; zz < bz + d; zz++) for (let xx = bx; xx < bx + w; xx++) {
       if (!this.inside(xx, zz)) { res.reason = 'Außerhalb der Karte'; return res; }
       if (!this.ownedCell(xx, zz)) { res.reason = 'Grundstück gehört dir nicht – erst kaufen'; return res; }
@@ -327,6 +342,7 @@ export class City {
       if (!edge || corner || !this.inside(xx, zz)) continue;
       if (this.isCarRoad(xx, zz)) road = true;
       if (isPath(this.road[zz * N + xx])) path = true;
+      if (this.road[zz * N + xx] === Road.Rail) rail = true;
       if (this.t.isWater(xx, zz)) water = true;
     }
     if (maxH - minH > 10) { res.reason = 'Gelände zu steil'; return res; }
@@ -334,6 +350,7 @@ export class City {
     if (s.needsPath && !path) { res.reason = 'Braucht Anschluss an einen Parkweg (Fußweg)'; return res; }
     if (s.pk?.kind === 'extra' && !path && !road) { res.reason = 'Braucht eine Straße oder einen Fußweg'; return res; }
     if (s.needsWater && !water) { res.reason = 'Muss direkt am Ufer stehen'; return res; }
+    if (s.needsRail && !rail) { res.reason = 'Muss direkt an einem Bahngleis liegen'; return res; }
     if (!this.canAfford(res.cost)) { res.reason = 'Nicht genug Geld'; return res; }
     res.ok = true; return res;
   }

@@ -149,6 +149,9 @@ export class Geo {
 
 /** shared uniforms for night lighting */
 export const nightUniform = { value: 0 };
+/** weather: snow lying on roofs and ground (0..1), wetness (0..1) */
+export const snowUniform = { value: 0 };
+export const wetUniform = { value: 0 };
 /** shared animation clock (seconds) and wind strength for swaying vegetation */
 export const timeUniform = { value: 0 };
 export const windUniform = { value: 1 };
@@ -157,7 +160,7 @@ export const windUniform = { value: 1 };
 export function glowMaterial(opts: THREE.MeshStandardMaterialParameters = {}, sway = 0): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.0, ...opts });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uNight = nightUniform;
+    sh.uniforms.uNight = nightUniform; sh.uniforms.uSnow = snowUniform; sh.uniforms.uWet = wetUniform;
     sh.uniforms.uTime = timeUniform; sh.uniforms.uWind = windUniform;
     // vegetation: crowns sway in the wind, stronger towards the top, phase varies per instance
     const swayCode = sway ? `
@@ -174,7 +177,8 @@ export function glowMaterial(opts: THREE.MeshStandardMaterialParameters = {}, sw
       .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nattribute float glow;\nvarying float vGlow;\n#ifdef USE_INSTANCING\nattribute float iGlow;\n#endif')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;\n#ifdef USE_INSTANCING\nvGlow *= iGlow;\n#endif' + swayCode);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;')
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uSnow;\nuniform float uWet;\nvarying float vGlow;')
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n{ float upF = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnow * smoothstep(0.62, 0.9, upF) * step(vGlow, 0.01)); diffuseColor.rgb *= 1.0 - uWet * 0.18; }')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * vGlow * uNight * 1.6;');
   };
   if (sway) m.customProgramCacheKey = () => 'sway' + sway;

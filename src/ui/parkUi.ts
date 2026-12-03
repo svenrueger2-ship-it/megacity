@@ -29,6 +29,8 @@ export class ParkUi {
   biome: typeof BIOMES[number]['id'] = 'grasland';
   chain = false;
   buySp = '';
+  /** touch: piece shown as preview, next tap builds it */
+  armed = '';
   constructor(public hud: Hud, public g: Game) {}
 
   // ------------------------------------------------------------------ build trays
@@ -266,7 +268,10 @@ export class ParkUi {
         const id = bt.dataset.piece as PieceId;
         bt.onmouseenter = () => g.previewPiece(id, this.chain);
         bt.onmouseleave = () => g.previewPiece(null, false);
-        bt.onclick = () => { const err = g.addPiece(id, this.chain); if (err) this.hud.toast(err, 'warn'); rerender(); };
+        bt.onclick = () => {
+          if (document.body.classList.contains('touch') && this.armed !== id) { this.armed = id; g.previewPiece(id, this.chain); el.querySelectorAll('.piece').forEach((p) => p.classList.toggle('armed', p === bt)); this.hud.toast('Vorschau – nochmal tippen zum Bauen', 'info'); return; }
+          this.armed = ''; const err = g.addPiece(id, this.chain); if (err) this.hud.toast(err, 'warn'); rerender();
+        };
       });
       const ch = $<HTMLInputElement>('#chain', el); if (ch) ch.onchange = () => { this.chain = ch.checked; rerender(); };
       const up = $('#undopiece', el); if (up) up.onclick = () => { lz.removeLast(co); audio.sfx('bulldoze'); g.previewPiece(null, false); rerender(); };

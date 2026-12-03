@@ -1,6 +1,19 @@
 // Minimal stroke icon set (24×24), drawn for MEGACITY.
 
 const P: Record<string, string> = {
+  cloudsun: '<path d="M12 4V2M5.6 6.6 4.2 5.2M18.4 6.6l1.4-1.4M8.5 10a4 4 0 0 1 7.6-1"/><path d="M8 20h9a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 8 13.6 3.2 3.2 0 0 0 8 20z"/>',
+  rain: '<path d="M7 14h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 6.5 3.8 3.8 0 0 0 7 14z"/><path d="M8 17l-1 3M12 17l-1 3M16 17l-1 3"/>',
+  storm: '<path d="M7 13h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 5.5 3.8 3.8 0 0 0 7 13z"/><path d="M12 14l-2 4h4l-2 4"/>',
+  fog: '<path d="M7 11h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 3.5"/><path d="M3 15h18M5 19h14M8 23h8"/>',
+  heat: '<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/><path d="M12 9v8"/><path d="M18 4l2-1M19 8h2"/>',
+  bus: '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 21v-3M16 21v-3"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/>',
+  tram: '<rect x="5" y="6" width="14" height="13" rx="3"/><path d="M5 13h14M9 22l1-3M15 22l-1-3M9 2h6M12 2v4"/>',
+  metro: '<rect x="5" y="3" width="14" height="15" rx="4"/><path d="M9 7v6M15 7v6M9 7l3 4 3-4M7 22l2-4M17 22l-2-4"/>',
+  train: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14M8 21l2-4M16 21l-2-4M8 13.5h.01M16 13.5h.01"/>',
+  plane: '<path d="M21 15l-8-4V4.5a1.5 1.5 0 0 0-3 0V11l-8 4v2l8-2v4l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-4l8 2z"/>',
+  snow: '<path d="M12 2v20M4 7l16 10M20 7L4 17M9 4l3 2 3-2M9 20l3-2 3 2"/>',
+  route: '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"/>',
+  cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 10.5 3.8 3.8 0 0 0 7 18z"/>',
   coaster: '<path d="M2 20c3 0 4-14 8-14s3 10 6 10 3-6 6-6"/><path d="M5 20v-4M10 20V9M16 20v-4M21 20v-8"/>',
   paw: '<circle cx="7" cy="9" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="17" cy="9" r="2"/><path d="M8 17c0-3 2-5 4-5s4 2 4 5-2 3-4 3-4 0-4-3z"/>',
   fence: '<path d="M4 21V6l2-2 2 2v15M16 21V6l2-2 2 2v15M4 10h16M4 16h16"/>',

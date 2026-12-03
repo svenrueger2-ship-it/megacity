@@ -4,6 +4,30 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.6.0', date: '03.12.2026', title: 'Verkehr, Tourismus & Wetter',
+    items: [
+      'Öffentlicher Nahverkehr: Bus, Straßenbahn, U-Bahn, Zug und Fähre – Haltestellen bauen, Linie Halt für Halt anklicken, fertig',
+      'Busse fahren im normalen Verkehr (und stehen mit im Stau), Straßenbahnen fahren am Stau vorbei, U-Bahnen unterirdisch, Züge auf eigenen Gleisen, Fähren übers Wasser',
+      'Bürger steigen wirklich ein: Sie warten an der Haltestelle, fahren mit und steigen am Ziel aus – jede Fahrt ist ein Auto weniger auf der Straße',
+      'Bei Stau und schlechtem Wetter nehmen mehr Bürger Bus & Bahn; ohne Auto fast alle',
+      'Linien-Verwaltung: Fahrzeuge, Fahrpreis, Farbe, Name, Fahrgäste, Einnahmen, Kosten, Gewinn, Pausieren',
+      'Neue Gebäude: Bushaltestelle, Busbahnhof, Tramhaltestelle, Straßenbahndepot, U-Bahn-Station, Bahnhof, Hafen, Flughafen, Winterdienst',
+      'Bahngleise mit Brücken über Wasser und Bahnübergängen: Kommt ein Zug, warten die Autos',
+      'Außenverbindungen: Gleis zum Kartenrand bringt Fernzüge, Hafen am offenen Wasser Kreuzfahrtschiffe, der Flughafen landende und startende Flugzeuge – alle bringen Touristen',
+      'Tourismus-Übersicht: Touristen, Einnahmen, Anziehungskraft, Hotelbetten, Anreise nach Verkehrsmittel, Anbindung',
+      'Wetter: Sonne, Wolken, Regen, Gewitter mit Blitz und Donner, Schnee, Nebel, Sturm, Hitzewelle – mit 3-Tage-Vorhersage',
+      'Wetter wirkt: Verkehr langsamer bei Regen, Nebel und Schnee, Windräder liefern bei Sturm mehr, Solar bei Wolken weniger, Hitze erhöht den Wasserverbrauch, Parks und Zoos sind bei Regen leer',
+      'Schnee bleibt liegen – auf Wiesen und Dächern. Der Winterdienst räumt die Straßen',
+      'Ereignisse: Blitzbrände (Feuerwehr hilft), Sturmschäden, Stromausfall, Grippewelle, Stadtfest, Stadtmarathon',
+      'Neue Info-Ansicht: ÖPNV-Abdeckung',
+      'Hauptmenü: Die Vorzeige-Stadt hat jetzt eine Buslinie',
+      'Android: Komplett überarbeitete Handy-Darstellung – Werkzeugleiste zweispaltig, Bau-Leiste kompakt zwischen Leiste und Kamera, Panels in voller Höhe, Hinweise/Toasts verdecken nichts mehr',
+      'Android: Hauptmenü kompakt – kleine Feature-Kacheln, „Stadt gründen“ bleibt immer sichtbar, Formular scrollbar',
+      'Android: Automatische Auflösung hält die Bildrate stabil (abschaltbar unter Grafik), Standard-Grafik passend zum Gerät, Wetter-Effekte skalieren mit der Qualität',
+      'Android: Größere Touch-Ziele; Achterbahn-Teile per Tippen erst Vorschau, zweites Tippen baut',
+    ],
+  },
+  {
     version: '0.5.0', date: '03.12.2026', title: 'Freizeitpark & Zoo',
     items: [
       'Freizeitparks: Eingang mit Kasse an eine Straße setzen, Parkwege anlegen und Attraktionen direkt an die Wege bauen',
@@ -111,10 +135,12 @@ export const FAN_WISHES: { wish: string; status: 'drin' | 'geplant'; phase?: str
   { wish: 'Heatmaps / Info-Ansichten', status: 'drin' },
   { wish: 'Frei platzierbare Deko-Objekte', status: 'drin' },
   { wish: 'Flüssige Performance auch bei großen Städten (Instancing, Chunks)', status: 'drin' },
-  { wish: 'Öffentlicher Nahverkehr: Bus, Tram, U-Bahn, Zug', status: 'geplant', phase: 'Phase 6' },
+  { wish: 'Öffentlicher Nahverkehr: Bus, Tram, U-Bahn, Zug', status: 'drin' },
   { wish: 'Verkehrsmanagement: Spurpfeile, Vorfahrt, Ampeln', status: 'geplant', phase: 'Phase 6' },
   { wish: 'Parkplätze und Parkhäuser', status: 'geplant', phase: 'Phase 6' },
-  { wish: 'Wetter mit Folgen (Regen, Schnee räumen, Sturm)', status: 'geplant', phase: 'Phase 6' },
+  { wish: 'Wetter mit Folgen (Regen, Schnee räumen, Sturm)', status: 'drin' },
+  { wish: 'Bahnübergänge, an denen Autos warten', status: 'drin' },
+  { wish: 'Touristen reisen per Zug, Schiff und Flugzeug an', status: 'drin' },
   { wish: 'Achterbahn-Mitfahrkamera (POV)', status: 'drin' },
   { wish: 'Beliebtheits-Ranking der Attraktionen', status: 'drin' },
   { wish: 'Automatische Achterbahn-Stützen', status: 'drin' },
@@ -125,5 +151,6 @@ export const FAN_WISHES: { wish: string; status: 'drin' | 'geplant'; phase?: str
   { wish: 'Läden und Fahrgeschäfte mit eigenen Preisen', status: 'drin' },
   { wish: 'Kinokamera / Kamerafahrten', status: 'geplant', phase: 'Phase 7' },
   { wish: 'Rückgängig-Funktion beim Bauen', status: 'drin' },
-  { wish: 'Naturkatastrophen mit Reaktionsmöglichkeiten', status: 'geplant', phase: 'Phase 6' },
+  { wish: 'Ereignisse: Blitzbrände, Sturmschäden, Stromausfall, Stadtfest', status: 'drin' },
+  { wish: 'Naturkatastrophen wie Erdbeben und Hochwasser', status: 'geplant', phase: 'Phase 7' },
 ];

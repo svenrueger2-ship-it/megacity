@@ -22,7 +22,7 @@ export interface Citizen {
   nextAct: number;                      // absolute hour of the next decision
   car: number;                          // car model (0..6) or -1 (no car)
   color: number; shirt: number;
-  agent: 'car' | 'walk' | null;
+  agent: 'car' | 'walk' | 'transit' | null;
   arriveAt: number;                     // off-screen trips (no car, far away)
   log: string[];
 }
@@ -47,6 +47,8 @@ export class Citizens {
 
   constructor(public c: City, public traffic: Traffic) {
     traffic.onArrive = (car) => this.arrived(car.cid, car.dest);
+    c.tr.onArrive = (cid) => { const ci = this.list.get(cid); if (ci && ci.at === 'travel') { ci.arriveAt = 0; this.arrived(cid, ci.dest); } };
+    c.tr.scale = () => this.scale;
   }
 
   private name(f: boolean) { return `${this.rng.pick(f ? FIRST_F : FIRST_M)} ${this.rng.pick(LAST)}`; }
@@ -155,6 +157,19 @@ export class Citizens {
     const label: Record<Activity, string> = { work: 'zur Arbeit', home: 'nach Hause', shop: 'einkaufen', park: 'in den Park', school: 'zur Schule', travel: '' };
     if (a < 0 || b < 0 || a === b) { ci.at = goal; ci.dest = dest.id; this.note(ci, `geht ${label[goal]}`); return; }
     const dist = Math.abs((a % N) - (b % N)) + Math.abs(((a / N) | 0) - ((b / N) | 0));
+    // public transport: stops near home and destination on the same line
+    const T = this.c.tr; T.tripsToday++;
+    if (dist > 5) {
+      const tp = T.trip(from, dest);
+      if (tp) {
+        const p = ci.car < 0 ? 0.9 : 0.12 + Math.max(0, (80 - this.c.st.trafficFlow) / 100) * 0.9 + this.c.wx.transitBonus() + (tp.line.fare < 1.5 ? 0.1 : tp.line.fare > 3.5 ? -0.1 : 0);
+        if (this.rng.chance(p)) {
+          T.wait(tp, ci.id);
+          ci.goal = goal; ci.at = 'travel'; ci.dest = dest.id; ci.agent = 'transit'; ci.arriveAt = this.clock + 5;
+          this.note(ci, `nimmt die ${tp.line.name} ${label[goal]}`); return;
+        }
+      }
+    }
     const drive = ci.car >= 0 && dist > 5;
     const bike = !drive && dist > 7;
     const path = this.traffic.findPath(a, b, !drive);
@@ -191,7 +206,7 @@ export class Citizens {
     if (this.syncAcc > 3) { this.syncAcc = 0; this.sync(); }
     let n = 0;
     for (const ci of this.list.values()) {
-      if (ci.at === 'travel') { if (!ci.agent && ci.arriveAt && this.clock >= ci.arriveAt) { ci.arriveAt = 0; this.arrived(ci.id, ci.dest); } continue; }
+      if (ci.at === 'travel') { if ((!ci.agent || ci.agent === 'transit') && ci.arriveAt && this.clock >= ci.arriveAt) { ci.arriveAt = 0; if (ci.agent === 'transit') this.c.tr.forget(ci.id); this.arrived(ci.id, ci.dest); } continue; }
       if (this.clock < ci.nextAct) continue;
       this.think(ci);
       if (++n > 40) break; // spread the work over frames
@@ -234,7 +249,7 @@ export class Citizens {
   }
   statusText(ci: Citizen): string {
     const label: Record<Activity, string> = { work: 'bei der Arbeit', home: 'zu Hause', shop: 'beim Einkaufen', park: 'im Park', school: 'in der Schule', travel: 'unterwegs' };
-    if (ci.at === 'travel') { const to: Record<Activity, string> = { work: 'zur Arbeit', home: 'nach Hause', shop: 'zum Einkaufen', park: 'in den Park', school: 'zur Schule', travel: '' }; return `${ci.agent === 'car' ? 'Fährt' : ci.agent === 'walk' ? (this.walkers.find((w) => w.cid === ci.id)?.bike ? 'Radelt' : 'Läuft') : 'Radelt'} ${to[ci.goal]}`; }
+    if (ci.at === 'travel') { const to: Record<Activity, string> = { work: 'zur Arbeit', home: 'nach Hause', shop: 'zum Einkaufen', park: 'in den Park', school: 'zur Schule', travel: '' }; return ci.agent === 'transit' ? `Mit Bus & Bahn ${to[ci.goal]}` : `${ci.agent === 'car' ? 'Fährt' : ci.agent === 'walk' ? (this.walkers.find((w) => w.cid === ci.id)?.bike ? 'Radelt' : 'Läuft') : 'Radelt'} ${to[ci.goal]}`; }
     return label[ci.at];
   }
   reset() { this.list.clear(); this.walkers = []; }

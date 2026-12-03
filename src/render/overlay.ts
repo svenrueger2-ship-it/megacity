@@ -29,10 +29,10 @@ class CellLayer {
   }
 }
 
-export type InfoView = '' | 'land' | 'pollution' | 'police' | 'fire' | 'health' | 'school' | 'park' | 'supply' | 'traffic' | 'happy';
+export type InfoView = '' | 'land' | 'pollution' | 'police' | 'fire' | 'health' | 'school' | 'park' | 'supply' | 'traffic' | 'happy' | 'transit';
 export const INFO_VIEWS: { id: InfoView; name: string }[] = [
   { id: 'land', name: 'Grundstückswert' }, { id: 'happy', name: 'Zufriedenheit' }, { id: 'supply', name: 'Strom & Wasser' },
-  { id: 'traffic', name: 'Verkehr' }, { id: 'pollution', name: 'Verschmutzung' }, { id: 'police', name: 'Polizei' },
+  { id: 'traffic', name: 'Verkehr' }, { id: 'transit', name: 'ÖPNV-Abdeckung' }, { id: 'pollution', name: 'Verschmutzung' }, { id: 'police', name: 'Polizei' },
   { id: 'fire', name: 'Feuerwehr' }, { id: 'health', name: 'Gesundheit' }, { id: 'school', name: 'Bildung' }, { id: 'park', name: 'Parks & Freizeit' },
 ];
 
@@ -92,6 +92,7 @@ export class Overlay {
       const v = f[i];
       if (view === 'land') L.cell(x, z, ramp(v / 80), 0.45);
       else if (view === 'pollution') { if (v > 0.05) L.cell(x, z, ramp(Math.min(1, v / 6), false), 0.5); }
+      else if (view === 'transit') { if (v > 0.02) { col.setHSL(0.6, 0.9, 0.55); L.cell(x, z, col, Math.min(0.65, 0.15 + v * 0.5)); } }
       else if (v > 0.02) { col.setHSL(view === 'park' ? 0.33 : 0.58, 0.8, 0.5); L.cell(x, z, col, Math.min(0.6, 0.15 + v * 0.35)); }
     }
     L.end();

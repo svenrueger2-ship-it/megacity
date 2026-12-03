@@ -22,6 +22,8 @@ export class SceneCtx {
   horizon = new THREE.Color();
   light = 1;
   outerSea = false;
+  /** weather (smoothed): cloud cover, fog, rain, snow, lightning flash */
+  wx = { cloud: 0, fog: 0, rain: 0, snow: 0, flash: 0 };
 
   constructor(public canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
@@ -73,13 +75,27 @@ export class SceneCtx {
     this.quality = q;
     const dpr = window.devicePixelRatio || 1;
     const scale = { niedrig: 0.75, mittel: 1, hoch: 1.5, ultra: 2 }[q];
-    this.renderer.setPixelRatio(Math.min(dpr, scale));
+    this.prMax = Math.min(dpr, scale); this.renderer.setPixelRatio(this.prMax);
     const sm = { niedrig: 0, mittel: 1024, hoch: 2048, ultra: 4096 }[q];
     this.renderer.shadowMap.enabled = sm > 0;
     this.sun.castShadow = sm > 0;
     if (sm) { this.sun.shadow.mapSize.set(sm, sm); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget; }
     this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
   }
+
+  /** adaptive resolution: lower the render resolution when frames get slow, raise it again when there is headroom */
+  autoRes = true; prMax = 1; fps = 60; private resT = 0;
+  adapt(dt: number) {
+    if (dt <= 0 || dt > 0.5) return;
+    this.fps += (1 / dt - this.fps) * 0.05;
+    if (!this.autoRes || (this.resT += dt) < 2.5) return;
+    this.resT = 0;
+    const pr = this.renderer.getPixelRatio();
+    if (this.fps < 27 && pr > 0.65) this.renderer.setPixelRatio(Math.max(0.65, pr * 0.88));
+    else if (this.fps > 52 && pr < this.prMax - 0.01) this.renderer.setPixelRatio(Math.min(this.prMax, pr * 1.1));
+  }
+  /** particle budget by quality (rain, snow) */
+  get fxScale() { return { niedrig: 0.3, mittel: 0.55, hoch: 0.85, ultra: 1 }[this.quality]; }
 
   resize(w: number, h: number) { this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
 
@@ -100,28 +116,32 @@ export class SceneCtx {
     // sun / moon light
     const low = smoothstep(0.35, 0.02, el);
     const sunCol = new THREE.Color(1, 0.93, 0.8).lerp(new THREE.Color(1, 0.6, 0.32), low * day);
+    const W = this.wx, dim = 1 - W.cloud * 0.68;
     if (day > 0.02) {
-      this.sun.color.copy(sunCol); this.sun.intensity = 2.7 * day;
+      this.sun.color.copy(sunCol); this.sun.intensity = 2.7 * day * dim;
       this.sun.position.copy(this.sunDir).multiplyScalar(2500).add(target);
     } else { // moon
       this.sun.color.setRGB(0.55, 0.65, 0.95); this.sun.intensity = 0.35;
       this.sun.position.set(-this.sunDir.x, Math.abs(this.sunDir.y) + 0.4, -this.sunDir.z).normalize().multiplyScalar(2500).add(target);
     }
     this.sun.target.position.copy(target);
-    this.hemi.intensity = 0.3 + 1.15 * day;
+    this.hemi.intensity = (0.3 + 1.15 * day) * (1 - W.cloud * 0.18) + W.flash * 3;
     this.hemi.color.setRGB(0.72, 0.85, 1).lerp(new THREE.Color(0.25, 0.3, 0.5), 1 - day);
     this.hemi.groundColor.setRGB(0.42, 0.36, 0.22).multiplyScalar(0.4 + 0.6 * day);
     // fog / horizon colour
     const dayH = new THREE.Color(0xa9d4f0), duskH = new THREE.Color(0xe7b48d), nightH = new THREE.Color(0x0d1626);
     this.horizon.copy(dayH).lerp(duskH, low * day * 0.85).lerp(nightH, this.night);
     if (season === 0) this.horizon.lerp(new THREE.Color(0xd5dde6), 0.25 * day);
+    this.horizon.lerp(new THREE.Color(0.62, 0.66, 0.7).multiplyScalar(0.25 + 0.75 * day), Math.max(W.cloud * 0.75, W.fog * 0.9));
     this.fog.color.copy(this.horizon);
     const su = this.sky.material.uniforms;
     su.uHor.value.copy(this.horizon);
     su.uTop.value.setRGB(0.12, 0.42, 0.86).lerp(new THREE.Color(0.32, 0.38, 0.6), low * day * 0.6).lerp(new THREE.Color(0.01, 0.02, 0.06), this.night);
-    su.uSun.value.copy(this.sunDir); su.uSunCol.value.copy(sunCol); su.uNight.value = this.night;
+    su.uTop.value.lerp(new THREE.Color(0.42, 0.46, 0.52).multiplyScalar(0.2 + 0.8 * day), W.cloud * 0.85);
+    if (W.flash > 0) { su.uTop.value.lerp(new THREE.Color(0.85, 0.88, 1), W.flash); su.uHor.value.lerp(new THREE.Color(0.8, 0.82, 0.95), W.flash * 0.7); }
+    su.uSun.value.copy(this.sunDir); su.uSunCol.value.copy(sunCol).multiplyScalar(1 - W.cloud * 0.95); su.uNight.value = this.night;
     this.sky.position.copy(this.camera.position);
-    this.fog.near = 900 + dist * 1.5; this.fog.far = 4200 + dist * 4;
+    this.fog.near = (900 + dist * 1.5) * (1 - W.fog * 0.92) * (1 - W.rain * 0.3); this.fog.far = (4200 + dist * 4) * (1 - W.fog * 0.82) * (1 - W.rain * 0.35 - W.snow * 0.3);
     this.renderer.toneMappingExposure = 1.05 + this.night * 0.3;
     // shadow frustum follows the camera target
     const S = clamp(dist * 0.9, 90, 900);

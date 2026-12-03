@@ -7,8 +7,11 @@ import type { PieceId } from '../park/defs';
 import { venueGraph } from '../park/venues';
 import type { Game } from './game';
 
-export function buildShowcase(g: Game): { cx: number; cz: number } {
+/** builds the menu town step by step (yields between steps so the menu stays responsive). Returns null if the world changed meanwhile. */
+export async function buildShowcase(g: Game): Promise<{ cx: number; cz: number } | null> {
   const c = g.c;
+  const yieldNow = () => new Promise<void>((r) => setTimeout(r, 0));
+  const alive = () => g.c === c && g.menuMode;
   c.money = 5e7; c.day = 120;
   const tx = Math.floor(g.cam.target.x / CELL), tz = Math.floor(g.cam.target.z / CELL);
   const S = 42, ox = tx - S / 2, oz = tz - S / 2;
@@ -18,6 +21,13 @@ export function buildShowcase(g: Game): { cx: number; cz: number } {
     c.buildRoad(c.roadLine(ox, oz + k, ox + S, oz + k), av ? 2 : 1);
     c.buildRoad(c.roadLine(ox + k, oz, ox + k, oz + S), av ? 2 : 1);
   }
+  // bus line around downtown
+  try {
+    const stops: number[] = [];
+    for (const [x, z] of [[8, 13], [20, 6], [34, 13], [34, 29], [20, 36], [8, 29]]) { for (let d = 0; d < 3 && stops.length < 6; d++) { const b = c.placeService('busstop', ox + x + d, oz + z, 0); if (b) { stops.push(b.id); break; } } }
+    if (!c.placeService('busdepot', ox + 17, oz + 1, 0)) c.placeService('busdepot', ox + 10, oz + 1, 0);
+    if (stops.length >= 3) { const l = c.tr.createLine('bus', stops); l.veh = 6; }
+  } catch (e) { console.warn('demo bus', e); }
   // zoning: downtown core, shops ring, homes outside, industry + offices on one side, leisure strip
   const zone = (x0: number, z0: number, x1: number, z1: number, t: number) => c.applyZone(ox + x0, oz + z0, ox + x1, oz + z1, t);
   zone(0, 0, S, S, Zone.Res);
@@ -39,11 +49,12 @@ export function buildShowcase(g: Game): { cx: number; cz: number } {
     for (const id of ['sewage', 'sewage', 'sewage', 'waterworks']) placeNear(g, id, ex, ez, 12);
   }
   placeNear(g, 'landfill', ox + S + 2, oz + 2, 14); placeNear(g, 'landfill', ox + S + 2, oz + 30, 14); placeNear(g, 'landfill', ox - 12, oz + 30, 14);
-  // grow
+  // grow (in slices)
+  await yieldNow(); if (!alive()) return null;
   const t0 = performance.now();
-  for (let d = 0; d < 400 && performance.now() - t0 < 1500; d++) g.sim.day();
+  for (let d = 0; d < 400 && performance.now() - t0 < 2500; d++) { g.sim.day(); if (d % 15 === 14) { await yieldNow(); if (!alive()) return null; } }
   c.day = 360 * Math.floor(c.day / 360) + 165; // show summer
-  for (let k = 0; k < 40; k++) g.sim.grow([0, 900, 900, 900, 900, 0, 900]); // fill every remaining lot
+  for (let k = 0; k < 40; k++) { g.sim.grow([0, 900, 900, 900, 900, 0, 900]); if (k % 10 === 9) { await yieldNow(); if (!alive()) return null; } } // fill every remaining lot
   // showcase skyline: lift buildings towards the centre (pure visuals – the menu town does not simulate further)
   const mid = S / 2;
   for (const b of c.buildings) {
@@ -59,6 +70,7 @@ export function buildShowcase(g: Game): { cx: number; cz: number } {
   // little details
   const W = (x: number) => (ox + x) * CELL;
   for (const [ty, x, z] of [['fountain', 3.2, 3.2], ['statue', 24.4, 24.4], ['bench', 2.4, 4.6], ['flowers', 4.6, 2.4], ['fountain', 24.6, 22.6]] as [string, number, number][]) c.placeProp(ty, W(x), W(z), 0);
+  await yieldNow(); if (!alive()) return null;
   try { if (!buildDemoPark(g, ox, oz + S, false)) buildDemoPark(g, ox, oz - 21, true); } catch (e) { console.warn('demo park', e); }
   c.money = 5e7;
   return { cx: (ox + S / 2) * CELL, cz: (oz + S / 2) * CELL };
@@ -115,4 +127,4 @@ export function buildDemoPark(g: Game, ox: number, oz: number, street: boolean):
   return true;
 }
 /** fill the demo park with guests before the menu shows */
-export function warmPark(g: Game) { for (let k = 0; k < 500; k++) g.live.update(0.25, 13); }
+export async function warmPark(g: Game) { const c = g.c; for (let k = 0; k < 500; k++) { g.live.update(0.25, 13); if (k % 50 === 49) { await new Promise((r) => setTimeout(r, 0)); if (g.c !== c) return; } } }

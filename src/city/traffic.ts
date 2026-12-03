@@ -37,6 +37,10 @@ export class Traffic {
   flowSamples = 0; flowSum = 100;
   failed = 0;
   onArrive: ((car: Car) => void) | null = null;
+  /** cells closed for cars (level crossing with an approaching train) */
+  block = new Uint8Array(N * N);
+  /** weather speed factor */
+  speedFactor = 1;
 
   constructor(public c: City) {}
 
@@ -187,18 +191,18 @@ export class Traffic {
       }
       const r = ROADS[c.road[cur]];
       if (!r || !r.cars) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); continue; } // road was demolished
-      const vmax = r.speed * car.maxSpeed * 1.6; // time compression: commutes take about an in-game hour
+      const vmax = r.speed * car.maxSpeed * 1.6 * this.speedFactor; // time compression: commutes take about an in-game hour
       // queue if the next cell is full
       let blocked = false;
       if (car.t > 0.55 && car.k < p.length - 1) {
         const nx = p[car.k + 1], nr = ROADS[c.road[nx]];
         if (!nr || !nr.cars) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); continue; }
         // queue when the next cell is full – but never wait forever (prevents gridlock at junctions)
-        if (this.occ[nx] >= nr.capacity && car.wait < 4) blocked = true;
+        if ((this.occ[nx] >= nr.capacity && car.wait < 4) || this.block[nx]) blocked = true;
       }
       const targetV = blocked ? 0 : vmax * (this.occ[cur] > r.capacity ? 0.5 : 1);
       car.speed += (targetV - car.speed) * Math.min(1, dt * 2.5);
-      if (blocked) { car.wait += dt; if (car.wait > 25) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } } else car.wait = Math.max(0, car.wait - dt * 2);
+      if (blocked) { car.wait += dt; if (car.wait > 25 && !this.block[p[Math.min(p.length - 1, car.k + 1)]]) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } } else car.wait = Math.max(0, car.wait - dt * 2);
       car.t += car.speed * dt / CELL;
       while (car.t >= 1) {
         if (car.k >= p.length - 1) { car.t = 0.6; car.park = 0.001; this.occ[cur] = Math.max(0, this.occ[cur] - 1); break; }
