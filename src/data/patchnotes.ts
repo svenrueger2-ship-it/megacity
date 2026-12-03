@@ -4,6 +4,19 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.6.6', date: '03.12.2026', title: 'Simulations-Panel & hellerer Winter',
+    items: [
+      'Neu: Simulations-Button oben rechts (Wolke mit Sonne) – teste deine Stadt unter bestimmten Bedingungen',
+      'Jahreszeit festlegen: Winter, Frühling, Sommer oder Herbst bleiben dauerhaft eingestellt – inklusive Heizbedarf, Wasserverbrauch, Solar- und Windstrom, Parkbesucher und Schnee',
+      'Wetter festlegen: Sonnig, Heiter, Bewölkt, Regen, Gewitter, Schnee, Nebel, Sturm oder Hitzewelle – „Automatisch“ gibt das Wetter wieder frei',
+      'Tageszeit: Schieberegler und Schnellwahl (Morgen, Mittag, Abend, Nacht), dazu „Uhr anhalten“ für Fotos und Tests',
+      'Vorspulen: 1 Monat, 3 Monate, 1 Jahr oder bis zur nächsten Jahreszeit im Zeitraffer – mit Fortschrittsbalken und Stopp-Knopf',
+      'Winter heller und freundlicher: höhere Sonne, längere Tage, kühles klares Licht statt grauer Dämmerung, hellerer Himmel',
+      'Winter-Gras ohne Schnee ist jetzt frostig hell statt braun-trüb',
+      'Jahreszeit- und Wetter-Einstellungen werden mit dem Spielstand gespeichert',
+    ],
+  },
+  {
     version: '0.6.5', date: '03.12.2026', title: 'Bugfixes & moderneres UI',
     items: [
       'Hauptmenü erscheint sofort (vorher am PC erst nach 4–8 Sekunden – bis dahin war nur die Stadt ohne Buttons zu sehen)',

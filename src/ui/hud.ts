@@ -4,7 +4,7 @@
 import { Game, Tool, Selection } from '../game/game';
 import { icon } from './icons';
 import { ROADS, ZONE_NAMES, ZONE_COLORS, N, CELL, Zone } from '../config';
-import { SERVICES, SVC, PROPS, MILESTONES, LOANS, SEASONS, ZONE_CAP, UNLOCK_ZONE, UNLOCK_ROAD, POLICIES, EDU_NAMES, CLASS_NAMES, NEED_NAMES } from '../city/defs';
+import { SERVICES, SVC, PROPS, MILESTONES, LOANS, SEASONS, ZONE_CAP, UNLOCK_ZONE, UNLOCK_ROAD, POLICIES, EDU_NAMES, CLASS_NAMES, NEED_NAMES, seasonOfMonth } from '../city/defs';
 import { businessName, businessCategory } from '../city/names';
 import { INFO_VIEWS, InfoView } from '../render/overlay';
 import { CAR_MODELS } from '../city/citizens';
@@ -67,6 +67,7 @@ export class Hud {
         </div>
         <div class="tright">
           <button class="ib" id="undo" title="Rückgängig (Strg+Z)">${icon('undo')}</button>
+          <button class="ib" data-p="simulate" title="Simulation: Jahreszeit, Wetter, Uhrzeit, Vorspulen">${icon('cloudsun')}</button>
           <button class="ib" data-p="policies" title="Verordnungen">${icon('policy')}</button>
           <button class="ib" data-p="notices" title="Meldungen">${icon('bell')}<i class="badge" id="nbadge"></i></button>
           <button class="ib" data-p="milestones" title="Meilensteine">${icon('trophy')}</button>
@@ -294,6 +295,7 @@ export class Hud {
     else if (p === 'wishes') body = head('Fan-Wünsche & Roadmap', 'heart') + wishesHtml();
     else if (p === 'lines') body = head('Linien & Nahverkehr', 'route') + this.tu.linesHtml();
     else if (p === 'tourism') body = head('Tourismus', 'camera') + this.tu.tourismHtml();
+    else if (p === 'simulate') body = head('Simulation', 'cloudsun') + this.simHtml();
     else if (p === 'weather') body = head('Wetter & Ereignisse', 'cloud') + this.tu.weatherHtml();
     // keep slider focus while dragging
     const active = document.activeElement as HTMLInputElement | null;
@@ -411,6 +413,41 @@ export class Hud {
       ${c.sandbox ? '' : `<div class="trow wrap">${LOANS.map((l, i) => `<button class="chip" data-loan="${i}" ${c.loans.length >= 3 ? 'disabled' : ''}>${eur(l.amount)} · ${(l.rate * 100).toFixed(0)} % · ${l.months / 12} J.</button>`).join('')}</div>`}`;
   }
 
+  private simHtml(): string {
+    const c = this.g.c, wx = c.wx, hh = Math.floor(c.tod), mm = Math.floor((c.tod - hh) * 60);
+    const chip = (attr: string, v: string | number, label: string, on: boolean, ic = '') => `<button class="chip ${on ? 'on' : ''}" ${attr}="${v}">${ic ? icon(ic, 16) : ''}${label}</button>`;
+    const seasons = ['Winter', 'Frühling', 'Sommer', 'Herbst'];
+    const busy = this.ffLeft > 0;
+    return `<p class="muted small">Teste deine Stadt unter bestimmten Bedingungen. Festgelegte Jahreszeit und festgelegtes Wetter wirken auch auf die Simulation – Heizen, Wasserverbrauch, Solar- und Windstrom, Besucher und Verkehr.</p>
+      <h3>Jahreszeit</h3><div class="trow wrap">${chip('data-season', -1, 'Automatisch', c.seasonLock < 0)}${seasons.map((n, k) => chip('data-season', k, n, c.seasonLock === k, ['snow', 'flower', 'sun', 'tree'][k])).join('')}</div>
+      <h3>Wetter</h3><div class="trow wrap">${chip('data-wx', '', 'Automatisch', !wx.lock)}${(Object.keys(WEATHER) as (keyof typeof WEATHER)[]).map((k) => chip('data-wx', k, WEATHER[k].name, wx.lock === k, WEATHER[k].svg)).join('')}</div>
+      <h3>Tageszeit</h3>
+      <div class="slider"><span>Uhrzeit</span><input type="range" id="sim-tod" min="0" max="23.99" step="0.05" value="${c.tod.toFixed(2)}"><b id="sim-todv">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</b></div>
+      <div class="trow wrap">${[['Morgen', 7], ['Mittag', 12.5], ['Abend', 19], ['Nacht', 23]].map(([n, t]) => chip('data-tod', t, n as string, false)).join('')}${chip('data-clock', 1, c.todLock ? 'Uhr läuft wieder' : 'Uhr anhalten', c.todLock, c.todLock ? 'play' : 'pause')}</div>
+      <h3>Vorspulen</h3>
+      <p class="muted small">Die Stadt wird im Zeitraffer weitersimuliert – Wirtschaft, Wachstum, Wetter und Ereignisse laufen mit.</p>
+      <div class="trow wrap">${chip('data-ff', 30, '1 Monat', false, 'update')}${chip('data-ff', 90, '3 Monate', false, 'update')}${chip('data-ff', 360, '1 Jahr', false, 'update')}</div>
+      ${c.seasonLock < 0 ? `<div class="trow wrap" style="margin-top:6px">${seasons.map((n, k) => k === c.season ? '' : chip('data-ffs', k, 'Bis ' + n, false)).join('')}</div>` : '<p class="muted small">„Bis Jahreszeit“ geht nur mit automatischer Jahreszeit.</p>'}
+      <div id="sim-ff" class="${busy ? '' : 'muted'} small" style="margin-top:8px">${busy ? `Simuliere … noch ${this.ffLeft} Tage <button class="chip" data-ffstop="1">Stopp</button>` : ''}</div>`;
+  }
+  /** fast forward: simulate n days in small slices so the page stays responsive */
+  private ffLeft = 0;
+  private async fastForward(days: number) {
+    if (this.ffLeft > 0 || days <= 0) return;
+    const g = this.g, c = g.c, speed = g.speed;
+    this.ffLeft = days; g.setSpeed(0); this.renderPanel();
+    while (this.ffLeft > 0 && g.c === c) {
+      const t0 = performance.now();
+      while (this.ffLeft > 0 && performance.now() - t0 < 30) { g.sim.day(); g.ev.tick(); this.ffLeft--; }
+      const e = $('#sim-ff', this.root); if (e && this.panel === 'simulate') e.firstChild!.textContent = `Simuliere … noch ${this.ffLeft} Tage `;
+      this.refresh(); this.tickClock();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    this.ffLeft = 0; g.setSpeed(speed || 1);
+    this.toast(`Vorgespult bis ${c.dateString()}`, 'good');
+    if (this.panel === 'simulate') this.renderPanel();
+  }
+
   private policiesHtml(): string {
     const c = this.g.c, pop = c.st.pop;
     return `<p class="muted small">Verordnungen gelten für die ganze Stadt. Kosten werden monatlich abgebucht und wachsen mit der Einwohnerzahl.</p>` +
@@ -487,6 +524,18 @@ export class Hud {
   private bindPanel(el: HTMLElement) {
     const g = this.g, c = g.c;
     this.pu.bind(el);
+    if (this.panel === 'simulate') {
+      el.querySelectorAll<HTMLButtonElement>('[data-season]').forEach((b) => b.onclick = () => { c.seasonLock = +b.dataset.season!; audio.sfx('click'); g.sim.updateFields(true); this.renderPanel(); this.tickClock(); });
+      el.querySelectorAll<HTMLButtonElement>('[data-wx]').forEach((b) => b.onclick = () => { c.wx.setLock(b.dataset.wx as never); audio.sfx('click'); this.refresh(); this.tickClock(); this.renderPanel(); });
+      const tod = $<HTMLInputElement>('#sim-tod', el);
+      const setTod = (v: number) => { c.tod = v; const hh = Math.floor(v), mm = Math.floor((v - hh) * 60); const o = $('#sim-todv', el); if (o) o.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; this.tickClock(); };
+      if (tod) tod.oninput = () => setTod(+tod.value);
+      el.querySelectorAll<HTMLButtonElement>('[data-tod]').forEach((b) => b.onclick = () => { setTod(+b.dataset.tod!); if (tod) tod.value = b.dataset.tod!; });
+      el.querySelectorAll<HTMLButtonElement>('[data-clock]').forEach((b) => b.onclick = () => { c.todLock = !c.todLock; this.renderPanel(); });
+      el.querySelectorAll<HTMLButtonElement>('[data-ff]').forEach((b) => b.onclick = () => this.fastForward(+b.dataset.ff!));
+      el.querySelectorAll<HTMLButtonElement>('[data-ffs]').forEach((b) => b.onclick = () => { const want = +b.dataset.ffs!; let d = 0; while (d < 400 && seasonOfMonth(Math.floor((c.day + d) / 30) % 12) !== want) d++; this.fastForward(d); });
+      el.querySelectorAll<HTMLButtonElement>('[data-ffstop]').forEach((b) => b.onclick = () => { this.ffLeft = 0; });
+    }
     const ar = $<HTMLInputElement>('#autores', el); if (ar) ar.onchange = () => { g.sc.autoRes = ar.checked; if (!ar.checked) g.sc.renderer.setPixelRatio(g.sc.prMax); saveSetting('autoRes', ar.checked); };
     if (this.panel === 'lines') this.tu.bindLines(el);
     this.tu.bindStop(el);

@@ -149,7 +149,7 @@ export class Game {
       this.dayAcc += gdt;
       let n = 0;
       while (this.dayAcc >= DAY_SECONDS && n++ < 4) { this.dayAcc -= DAY_SECONDS; this.sim.day(); this.ev.tick(); }
-      c.tod = (c.tod + gdt * 24 / CYCLE_SECONDS) % 24;
+      if (!c.todLock) c.tod = (c.tod + gdt * 24 / CYCLE_SECONDS) % 24;
       for (let k = 0, steps = Math.ceil(gdt / 0.1); k < steps; k++) this.traffic.update(gdt / steps);
       this.citizens.update(gdt, c.tod);
       this.live.update(gdt, c.tod);

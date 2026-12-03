@@ -39,7 +39,19 @@ export class Weather {
   private fire?: Float32Array;
 
   constructor(public c: City) {}
-  toJSON() { return { cur: this.cur, forecast: this.forecast, events: this.events, snowCover: this.snowCover, left: this.left }; }
+  /** simulation panel: fixed weather ('' = natural weather) */
+  lock: WType | '' = '';
+  toJSON() { return { cur: this.cur, forecast: this.forecast, events: this.events, snowCover: this.snowCover, left: this.left, lock: this.lock }; }
+  /** fix the weather (or release it with '') – takes effect immediately */
+  setLock(type: WType | '') {
+    this.lock = type;
+    if (!type) { this.left = 1; this.forecast = []; this.version++; return; }
+    const base = [1, 12, 23, 11][this.c.season];
+    const temp = type === 'hitze' ? 34 : type === 'schnee' ? Math.min(base, -3) : type === 'regen' || type === 'sturm' ? base - 3 : type === 'sonnig' ? base + 2 : base;
+    this.cur = { type, temp, len: 99 }; this.left = 99; this.forecast = [];
+    if (type === 'schnee') this.snowCover = Math.max(this.snowCover, 0.7); else if (temp > 2) this.snowCover = 0;
+    this.version++; this.announce();
+  }
   load(d?: ReturnType<Weather['toJSON']>) { if (!d) { this.forecast = []; this.events = []; this.snowCover = 0; return; } Object.assign(this, d); this.version++; }
 
   private roll(season: number): Day {
@@ -59,8 +71,9 @@ export class Weather {
   /** daily update: weather change + consequences + events */
   day(fire?: Float32Array) {
     const c = this.c, season = c.season; this.fire = fire;
-    while (this.forecast.length < 3) this.forecast.push(this.roll(season));
-    if (--this.left <= 0) { this.cur = this.forecast.shift()!; this.left = this.cur.len; this.forecast.push(this.roll(season)); this.version++; this.announce(); }
+    if (!this.lock) while (this.forecast.length < 3) this.forecast.push(this.roll(season));
+    if (this.lock) { this.cur.type = this.lock; this.left = 99; }
+    else if (--this.left <= 0) { this.cur = this.forecast.shift()!; this.left = this.cur.len; this.forecast.push(this.roll(season)); this.version++; this.announce(); }
     // snow lies when it is cold
     const w = this.w;
     this.snowCover = Math.max(0, Math.min(1, this.snowCover + w.snow * 0.25 - (this.cur.temp > 2 ? 0.18 : 0.02) - w.rain * 0.1));

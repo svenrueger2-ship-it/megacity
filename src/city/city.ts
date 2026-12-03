@@ -68,6 +68,8 @@ export class City {
   policies: Record<string, boolean> = {};
   // economy (phase 3)
   priceIndex = 1; wageIndex = 1; inflation = 0.02; phase: 'normal' | 'boom' | 'crisis' = 'normal'; phaseMonths = 0;
+  /** simulation panel: fixed season (-1 = follows the calendar) and stopped clock */
+  seasonLock = -1; todLock = false;
   plotsVersion = 1;
   roadsVersion = 1;   // bumps when the road network changes (traffic re-routes)
   zonesVersion = 1;
@@ -106,7 +108,7 @@ export class City {
   get sandbox() { return this.mode === 'sandbox'; }
   get month() { return Math.floor(this.day / 30) % 12; }
   get year() { return START_YEAR + Math.floor(this.day / 360); }
-  get season() { return seasonOfMonth(this.month); }
+  get season() { return this.seasonLock >= 0 ? this.seasonLock : seasonOfMonth(this.month); }
   dateString() { return `${(this.day % 30) + 1}. ${MONTHS[this.month]} ${this.year}`; }
   canAfford(c: number) { return this.sandbox || this.money >= c; }
   /** building costs follow inflation */

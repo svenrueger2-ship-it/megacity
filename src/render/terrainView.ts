@@ -45,7 +45,7 @@ function detailTexture(): THREE.Texture {
 const C = (h: number) => new THREE.Color(h);
 const PAL = {
   sand: C(0xf0d998), wetSand: C(0xa89a72), mud: C(0x6b6650), rock: C(0x8f8578), rock2: C(0xa99e8c), snow: C(0xf4f7fb),
-  grass: [C(0x8a9a64), C(0x79bd4c), C(0x6cb244), C(0xa9a140)],     // per season: winter, spring, summer, autumn
+  grass: [C(0x9fb184), C(0x79bd4c), C(0x6cb244), C(0xa9a140)],     // per season: winter, spring, summer, autumn
   lush: [C(0x748a58), C(0x56a93f), C(0x4c9c39), C(0x92923a)],
   dry: [C(0x9a9670), C(0xb3c260), C(0xc2bf5c), C(0xc4a452)],
   alpine: C(0x748a55), field: C(0x9b8a5a),

@@ -125,10 +125,10 @@ export class SceneCtx {
 
   /** tod: hours (0..24); season 0..3; target: what the camera looks at; dist: camera distance (shadow frustum size) */
   updateDayNight(tod: number, season: number, target: THREE.Vector3, dist: number) {
-    const dayLen = [9, 13, 16, 12][season];                 // hours of daylight
+    const dayLen = [10, 13, 16, 12][season];                 // hours of daylight
     const rise = 12 - dayLen / 2;
     const ph = (tod - rise) / dayLen;                        // 0..1 during the day
-    const maxEl = [0.42, 0.85, 1.05, 0.7][season];          // radians
+    const maxEl = [0.62, 0.85, 1.05, 0.7][season];   // winter sun a bit higher: low sun made the whole day look like dusk          // radians
     let el: number, az: number;
     if (ph >= 0 && ph <= 1) { el = Math.sin(ph * Math.PI) * maxEl; az = Math.PI * (0.5 + ph); }
     else { const nph = ((tod - rise - dayLen + 24) % 24) / (24 - dayLen); el = -Math.sin(nph * Math.PI) * 0.6; az = Math.PI * (1.5 + nph); }
@@ -139,22 +139,23 @@ export class SceneCtx {
     nightUniform.value = this.night;
     // sun / moon light
     const low = smoothstep(0.35, 0.02, el);
-    const sunCol = new THREE.Color(1, 0.93, 0.8).lerp(new THREE.Color(1, 0.6, 0.32), low * day);
+    const winter = season === 0 ? 1 : 0;
+    const sunCol = new THREE.Color(1, 0.93, 0.8).lerp(new THREE.Color(0.96, 0.97, 1), winter * 0.6).lerp(new THREE.Color(1, 0.6, 0.32), low * day * (1 - winter * 0.45));
     const W = this.wx, dim = 1 - W.cloud * 0.68;
     if (day > 0.02) {
-      this.sun.color.copy(sunCol); this.sun.intensity = 3.3 * day * dim;
+      this.sun.color.copy(sunCol); this.sun.intensity = (3.3 + winter * 0.35) * day * dim;
       this.sun.position.copy(this.sunDir).multiplyScalar(2500).add(target);
     } else { // moon
       this.sun.color.setRGB(0.55, 0.65, 0.95); this.sun.intensity = 0.35;
       this.sun.position.set(-this.sunDir.x, Math.abs(this.sunDir.y) + 0.4, -this.sunDir.z).normalize().multiplyScalar(2500).add(target);
     }
     this.sun.target.position.copy(target);
-    this.hemi.intensity = (0.28 + 0.62 * day) * (1 - W.cloud * 0.1) + W.cloud * 0.45 * day + W.flash * 3;
+    this.hemi.intensity = (0.28 + 0.62 * day) * (1 - W.cloud * 0.1) + W.cloud * 0.45 * day + W.flash * 3 + winter * 0.22 * day; // winter: bright, snowy sky light
     this.hemi.color.setRGB(0.72, 0.85, 1).lerp(new THREE.Color(0.25, 0.3, 0.5), 1 - day);
     this.hemi.groundColor.setRGB(0.42, 0.36, 0.22).multiplyScalar(0.4 + 0.6 * day);
     // fog / horizon colour
     const dayH = new THREE.Color(0xa9d4f0), duskH = new THREE.Color(0xe7b48d), nightH = new THREE.Color(0x0d1626);
-    this.horizon.copy(dayH).lerp(duskH, low * day * 0.85).lerp(nightH, this.night);
+    this.horizon.copy(dayH).lerp(duskH, low * day * 0.85 * (1 - winter * 0.5)).lerp(nightH, this.night);
     if (season === 0) this.horizon.lerp(new THREE.Color(0xd5dde6), 0.25 * day);
     this.horizon.lerp(new THREE.Color(0.62, 0.66, 0.7).multiplyScalar(0.25 + 0.75 * day), Math.max(W.cloud * 0.75, W.fog * 0.9));
     this.fog.color.copy(this.horizon);
@@ -171,7 +172,7 @@ export class SceneCtx {
     su.uSun.value.copy(this.sunDir); su.uSunCol.value.copy(sunCol).multiplyScalar(1 - W.cloud * 0.95); su.uNight.value = this.night;
     this.sky.position.copy(this.camera.position);
     this.fog.near = (900 + dist * 1.5) * (1 - W.fog * 0.92) * (1 - W.rain * 0.3); this.fog.far = (4200 + dist * 4) * (1 - W.fog * 0.82) * (1 - W.rain * 0.35 - W.snow * 0.3);
-    this.renderer.toneMappingExposure = 1.0 + this.night * 0.35;
+    this.renderer.toneMappingExposure = 1.0 + this.night * 0.35 + (season === 0 ? 0.1 * this.light : 0);
     // shadow frustum follows the camera target
     // shadow area in coarse steps with hysteresis: a smoothly zooming camera (main menu) no longer
     // changes the shadow-map scale every frame, which made all shadow edges crawl and flicker
