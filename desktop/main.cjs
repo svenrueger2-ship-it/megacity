@@ -148,6 +148,17 @@ function createGame({ fullscreen, slot } = {}) {
     if (input.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
     if (input.key === 'F12') win.webContents.toggleDevTools();
   });
+  // closing with X / Alt+F4 / app quit: let the game save first (max 4 s; old game pages never answer)
+  let closeOk = false;
+  win.on('close', (e) => {
+    if (closeOk || !win || win.webContents.isLoading()) return;
+    e.preventDefault();
+    const w = win, done = () => { if (closeOk) return; closeOk = true; ipcMain.removeListener('megacity:closed-ok', onOk); if (!w.isDestroyed()) w.close(); };
+    const onOk = (ev) => { if (BrowserWindow.fromWebContents(ev.sender) === w) done(); };
+    ipcMain.on('megacity:closed-ok', onOk);
+    setTimeout(done, 4000);
+    w.webContents.send('megacity:before-close');
+  });
   win.on('closed', () => {
     win = null;
     if (quitting) return;

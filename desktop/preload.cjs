@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('MegacityDesktop', {
   toggleFullscreen: () => ipcRenderer.send('megacity:fullscreen'),
   onLive: (cb) => ipcRenderer.on('megacity:live', (_e, d) => cb(d)),
   onToast: (cb) => ipcRenderer.on('megacity:toast', (_e, t) => cb(t)),
+  onBeforeClose: (cb) => ipcRenderer.on('megacity:before-close', () => Promise.resolve().then(cb).catch(() => {}).then(() => ipcRenderer.send('megacity:closed-ok'))),
 });
 contextBridge.exposeInMainWorld('MegacityLauncher', {
   launch: (o) => ipcRenderer.send('megacity:launch', o),

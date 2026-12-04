@@ -2,7 +2,7 @@
 // In the plain browser everything degrades gracefully.
 
 interface ShellBridge { ready?(): void; reloadGame(slot: string): void; quit(): void; checkUpdate(): void; saveImage(b64: string): boolean; appVersion(): string }
-interface DesktopBridge extends ShellBridge { platform: string; toggleFullscreen(): void; onLive(cb: (e: LiveEvent) => void): void; onToast(cb: (t: string) => void): void }
+interface DesktopBridge extends ShellBridge { platform: string; toggleFullscreen(): void; onLive(cb: (e: LiveEvent) => void): void; onToast(cb: (t: string) => void): void; onBeforeClose?(cb: () => Promise<unknown> | void): void }
 interface LiveEvent { state: string; version: string; title: string }
 declare global { interface Window { MegacityAndroid?: ShellBridge; MegacityDesktop?: DesktopBridge } }
 
@@ -33,4 +33,6 @@ export const platform = {
     window.MegacityDesktop?.onLive(cb);
   },
   onToast(cb: (t: string) => void) { window.MegacityDesktop?.onToast(cb); },
+  /** desktop: the window is about to close – the returned promise is awaited (max 4 s) before it does */
+  onBeforeClose(cb: () => Promise<unknown> | void) { try { window.MegacityDesktop?.onBeforeClose?.(cb); } catch { /* old shell */ } },
 };

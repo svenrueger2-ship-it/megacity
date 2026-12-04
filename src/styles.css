@@ -486,3 +486,18 @@ body.touch .toggle input { width: 20px; height: 20px; }
 #panel { scroll-padding-top: 64px; }
 /* small phones: the sticky start button never hides a choice that gets focus or is scrolled to */
 .mcard { scroll-padding-bottom: 76px; }
+
+/* ---------------------------------------------------------------- 0.7.6: Windows windows (small/short desktop windows) */
+@media (min-width: 901px) and (min-height: 561px) {
+  /* open panels end left of the camera buttons instead of covering them */
+  .panel { right: calc(66px + var(--safe-r)); }
+}
+@media (min-width: 901px) and (min-height: 561px) and (max-height: 820px) {
+  .leftbar { gap: 1px; padding: 4px; max-height: calc(100% - 82px); overflow-y: auto; scrollbar-width: none; }
+  .leftbar button { padding: 6px 10px 6px 8px; font-size: 12.5px; }
+  .leftbar button .ic { width: 20px; height: 20px; }
+}
+@media (min-width: 901px) and (min-height: 561px) {
+  /* with a panel open, toasts sit in the free space between the category bar and the panel */
+  body.panel-open .toasts { left: calc(50% - 128px); width: min(560px, calc(100vw - 620px)); }
+}

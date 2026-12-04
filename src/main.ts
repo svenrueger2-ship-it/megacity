@@ -55,7 +55,10 @@ function startGame() {
   game.cam.dist = d * 3.4; game.cam.pitch = 1.15; game.cam.yaw -= 0.9; game.cam.snap();
   game.cam.dist = d; game.cam.pitch = p; game.cam.yaw += 0.9;
   hud.root.classList.remove('enter'); void hud.root.offsetWidth; hud.root.classList.add('enter');
+  // drop the fly-in class afterwards, so window resizes / layout switches never replay it
+  clearTimeout(enterT); enterT = window.setTimeout(() => hud.root.classList.remove('enter'), 2600);
 }
+let enterT = 0;
 
 async function showMenu() {
   game.menuMode = true; game.cam.orbit = 0.035;
@@ -180,6 +183,8 @@ hud.onMainMenu = () => { showMenu(); };
 // save when the app goes to the background (Android)
 document.addEventListener('visibilitychange', () => { if (document.hidden && !game.menuMode) saveGame(game, 'auto').catch(() => {}); });
 
+// Windows: closing the window (X, Alt+F4) saves first – the shell waits for this
+platform.onBeforeClose(() => (game.menuMode ? undefined : saveGame(game, 'auto')));
 platform.onToast((t) => hud.toast(t, 'info'));
 // live update from the Android/Windows shell: save, then reload into the same game
 platform.onLive((e) => {

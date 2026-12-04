@@ -140,15 +140,17 @@ export class Hud {
     };
     window.addEventListener('keydown', (e) => {
       if (g.menuMode || (e.target as HTMLElement).tagName === 'INPUT') return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { g.undo(); e.preventDefault(); return; }
+      // Caps Lock / Shift must not break the letter shortcuts (R, B)
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if ((e.ctrlKey || e.metaKey) && k === 'z') { g.undo(); e.preventDefault(); return; }
       if (e.key === ' ') { g.togglePause(); this.refresh(); e.preventDefault(); }
       else if (e.key === '1' || e.key === '2' || e.key === '3') { g.setSpeed(+e.key); this.refresh(); }
       else if (e.key === 'Escape' && g.pov >= 0) { g.setPov(-1); this.renderPanel(); }
       else if (e.key === 'Escape') { if (g.photo) this.photo(false); else if (this.panel) this.openPanel(''); else { this.cat = ''; g.setTool({ kind: 'inspect' }); g.setInfo(''); this.renderTray(); } }
-      else if (e.key === 'r' && (g.tool.kind === 'svc' || g.tool.kind === 'prop' || g.tool.kind === 'coaster')) g.rotateTool();
+      else if (k === 'r' && !e.ctrlKey && (g.tool.kind === 'svc' || g.tool.kind === 'prop' || g.tool.kind === 'coaster')) g.rotateTool();
       else if (e.key === 'Delete') { g.deleteAtCursor(); e.preventDefault(); }
       else if (e.key === 'Enter' && g.tool.kind === 'line') g.finishLine();
-      else if (e.key === 'b') { g.setTool({ kind: 'bulldoze' }); this.cat = ''; this.renderTray(); }
+      else if (k === 'b' && !e.ctrlKey) { g.setTool({ kind: 'bulldoze' }); this.cat = ''; this.renderTray(); }
     });
   }
 

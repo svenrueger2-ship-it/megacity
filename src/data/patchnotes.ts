@@ -4,6 +4,19 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.7.6', date: '04.12.2026', title: 'Windows-Bugfix-Scan',
+    items: [
+      'Windows-Komplettcheck: Launcher und Spiel wurden mit Maus und Tastatur in der echten Windows-App-Hülle sowie in vier Fenstergrößen (1024×600 bis 1920×1080, auch mit 150 % Windows-Skalierung) durchgetestet – Kamera, Bauen, Abriss, Entf, Strg+Z, alle Fenster, Fotomodus, Speichern und „Zum Launcher“',
+      'Neu: Schließt man das Spielfenster mit X oder Alt+F4, speichert das Spiel vorher sicher automatisch (die App wartet bis zu 4 Sekunden darauf) – kein verlorener Fortschritt seit dem letzten Autosave mehr',
+      'Behoben: In kleinen Fenstern (z. B. 1024×600 oder Laptops mit 768 px Höhe) passte die linke Kategorie-Leiste nicht ganz ins Bild – sie ist jetzt kompakter und scrollbar',
+      'Behoben: Offene Fenster (Budget, Statistik, Menü …) lagen über den Kamera-Knöpfen rechts – sie enden jetzt links davon',
+      'Behoben: Meldungen oben lagen bei kleinen Fenstern über einem offenen Fenster – sie rücken jetzt in den freien Bereich daneben',
+      'Behoben: Nach einer Änderung der Fenstergröße konnten die Leisten erneut „einfliegen“ und kurz aus dem Bild ragen',
+      'Behoben: Mit Feststelltaste oder Shift funktionierten die Tasten R (Gebäude drehen) und B (Abriss) nicht',
+      'Behoben: Taste R drehte ein Gebäude in der Hand und kippte gleichzeitig die Kamera',
+    ],
+  },
+  {
     version: '0.7.5', date: '04.12.2026', title: 'Handy-Bugfix-Scan',
     items: [
       'Handy-Komplettcheck: Alle Menüs, Bauleisten, Werkzeuge, Panels, Gesten (Ziehen, Zoomen, Drehen), Bauen per Finger, Rückgängig, Speichern/Laden und Fotomodus wurden auf zwei Handygrößen (915×412 und 740×360) per Touch durchgetestet',

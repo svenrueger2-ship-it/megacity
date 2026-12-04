@@ -242,7 +242,8 @@ export class Game {
     if (k.has('d') || k.has('ArrowRight')) this.cam.move(0, sp);
     if (k.has('q')) this.cam.rotate(-1.6 * dt);
     if (k.has('e')) this.cam.rotate(1.6 * dt);
-    if (k.has('r')) this.cam.tilt(0.9 * dt);
+    // R rotates a building in hand – then it must not tilt the camera as well
+    if (k.has('r') && !['svc', 'prop', 'coaster'].includes(this.tool.kind)) this.cam.tilt(0.9 * dt);
     if (k.has('f')) this.cam.tilt(-0.9 * dt);
   }
 
