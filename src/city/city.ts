@@ -23,6 +23,8 @@ export interface Building {
   /** last computed explanation of the happiness value (transparent economy) */
   why: [string, number][];
   // phase 3
+  /** gas station: refuels so far; parking garage: parked cars (tracked citizens) */
+  uses?: number;
   garbage?: number; sewered?: boolean; edu?: number; wealth?: number; needs?: number[]; fill?: number;
   // phase 4/5: attraction settings (price, open/closed, statistics, reliability)
   pk?: { price: number; closed: boolean; riders: number; income: number; rel: number; down: number };
@@ -384,6 +386,8 @@ export class City {
     for (let zz = p.z; zz <= p.z + p.d; zz++) for (let xx = p.x; xx <= p.x + p.w; xx++) this.t.h[zz * (N + 1) + xx] = avg;
     this.t.markDirty(Math.max(0, p.x - 1), Math.max(0, p.z - 1), Math.min(N - 1, p.x + p.w), Math.min(N - 1, p.z + p.d));
     this.t.treesDirty = true;
+    // gas station / parking garage: the drive-in side (local +z) always faces the street
+    if ((id === 'fuel' || id === 'parking') && p.w === p.d) p.rot = this.faceRoad(p.x, p.z, p.w, p.d, p.rot);
     const b = this.addBuilding({ kind: 'svc', type: 0, svc: id, x: p.x, z: p.z, w: p.w, d: p.d, rot: p.rot, level: 1, cap: SVC[id].jobs });
     b.occ = b.cap;
     if (SVC[id].pk) { b.variant = theme; b.pk = { price: SVC[id].pk!.price, closed: false, riders: 0, income: 0, rel: 100, down: 0 }; }
@@ -392,6 +396,17 @@ export class City {
     return b;
   }
 
+  /** rotation (0..3) whose front side touches a car road – the given one if it already does */
+  faceRoad(x: number, z: number, w: number, d: number, rot: number): number {
+    for (const r of [rot, rot + 1, rot + 3, rot + 2]) {
+      const r4 = ((r % 4) + 4) % 4;
+      for (let i = 0; i < (r4 % 2 ? d : w); i++) {
+        const [cx, cz] = r4 === 0 ? [x + i, z + d] : r4 === 2 ? [x + i, z - 1] : r4 === 1 ? [x + w, z + i] : [x - 1, z + i];
+        if (this.inside(cx, cz) && this.isCarRoad(cx, cz)) return r4;
+      }
+    }
+    return rot;
+  }
   /** all cells around a footprint where an entrance can sit: front side (centre outwards) first, then right, left, back */
   entranceCells(x: number, z: number, w: number, d: number, rot: number): number[] {
     const out: number[] = [];

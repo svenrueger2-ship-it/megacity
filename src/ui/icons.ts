@@ -6,6 +6,8 @@ const P: Record<string, string> = {
   storm: '<path d="M7 13h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 5.5 3.8 3.8 0 0 0 7 13z"/><path d="M12 14l-2 4h4l-2 4"/>',
   fog: '<path d="M7 11h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 3.5"/><path d="M3 15h18M5 19h14M8 23h8"/>',
   heat: '<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/><path d="M12 9v8"/><path d="M18 4l2-1M19 8h2"/>',
+  fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M6 9h6"/><path d="M14 11h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3"/>',
+  parking: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/>',
   bus: '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 21v-3M16 21v-3"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/>',
   tram: '<rect x="5" y="6" width="14" height="13" rx="3"/><path d="M5 13h14M9 22l1-3M15 22l-1-3M9 2h6M12 2v4"/>',
   metro: '<rect x="5" y="3" width="14" height="15" rx="4"/><path d="M9 7v6M15 7v6M9 7l3 4 3-4M7 22l2-4M17 22l-2-4"/>',

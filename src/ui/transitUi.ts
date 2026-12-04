@@ -15,7 +15,7 @@ const eur = (v: number) => Math.round(v).toLocaleString('de-DE') + ' €';
 const num = (v: number) => Math.round(v).toLocaleString('de-DE');
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode) => root.querySelector(sel) as T;
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
-export const TR_ICON: Record<string, string> = { busstop: 'bus', busdepot: 'bus', tramstop: 'tram', tramdepot: 'tram', metro: 'metro', trainstation: 'train', harbor: 'ship', airport: 'plane', snowplow: 'snow' };
+export const TR_ICON: Record<string, string> = { busstop: 'bus', busdepot: 'bus', tramstop: 'tram', tramdepot: 'tram', metro: 'metro', trainstation: 'train', harbor: 'ship', airport: 'plane', snowplow: 'snow', fuel: 'fuel', parking: 'parking' };
 const MODE_ICON: Record<TMode, string> = { bus: 'bus', tram: 'tram', metro: 'metro', train: 'train', ferry: 'ship' };
 
 export class TransitUi {
@@ -34,7 +34,7 @@ export class TransitUi {
       const M = MODE[t.mode];
       html += `<div class="trow small"><span class="muted">${M.line}: ${SVC[M.stop].name}en der Reihe nach anklicken – ${t.stops.length} gewählt. Die Linie fährt als Ring zurück zum ersten Halt. ${M.desc}.</span><button class="chip on" id="lfinish" ${t.stops.length < 2 ? 'disabled' : ''}>Fertig (Enter)</button><button class="chip" id="lundo" ${t.stops.length ? '' : 'disabled'}>Letzten Halt entfernen</button></div>`;
     } else if (t.kind === 'road' && t.road === 8) html += `<div class="trow small"><span class="muted">${ROADS[8].desc}. Gleise bis zum Kartenrand = Fernzüge mit Touristen.</span></div>`;
-    else if (t.kind === 'svc' && SVC[t.id]?.tr) html += `<div class="trow small"><button class="chip" id="rotbtn">${icon('rotate', 16)} Drehen (R)</button><span class="muted">${SVC[t.id].desc}</span></div>`;
+    else if (t.kind === 'svc' && SVC[t.id]?.cat === 'verkehr') html += `<div class="trow small"><button class="chip" id="rotbtn">${icon('rotate', 16)} Drehen (R)</button><span class="muted">${SVC[t.id].desc}</span></div>`;
     return html;
   }
   bindTray(el: HTMLElement) {
@@ -89,6 +89,14 @@ export class TransitUi {
 
   /** extra info for a selected stop / station building */
   stopHtml(b: Building): string {
+    if (b.svc === 'fuel') {
+      const cars = this.g.traffic.cars.filter((x) => x.alive && x.fuel && x.fuel.b === b.id && !x.fuel.done).length;
+      return `<h3>Tankstelle</h3><div class="kv"><span>An den Zapfsäulen</span><b>${cars} von 3</b></div><div class="kv"><span>Tankvorgänge bisher</span><b>${num(b.uses || 0)}</b></div><p class="muted small">Autos mit fast leerem Tank fahren auf dem Weg hierher – ohne Tankstelle tanken die Bürger außerhalb und die Steuer geht der Stadt verloren.</p>`;
+    }
+    if (b.svc === 'parking') {
+      const used = Math.min(60, Math.round((b.uses || 0) * this.g.citizens.scale));
+      return `<h3>Parkhaus</h3><div class="meter"><span>Belegt</span><div><i style="width:${used / 60 * 100}%"></i></div><b>${used} / 60</b></div><p class="muted small">Pendler und Kunden im Umkreis von 7 Feldern parken hier und gehen zu Fuß weiter.</p>`;
+    }
     const T = this.g.c.tr, s = SVC[b.svc]; if (!s.tr) return '';
     if (s.tr.mode === 'air') { const L = T.links(); return `<h3>Flughafen</h3><div class="kv"><span>Flüge</span><b>alle ${this.g.c.wx.cur.type === 'nebel' ? '90' : '38'} s (Nebel bremst)</b></div><div class="kv"><span>Touristen per Flug</span><b>${num(this.g.c.st.touristsBy[3])}</b></div>${L.air ? '' : ''}`; }
     if (s.tr.mode === 'snow') return `<h3>Winterdienst</h3><div class="kv"><span>Abdeckung Straßennetz</span><b>${Math.round(this.g.c.wx.plowCoverage() * 100)} %</b></div><div class="kv"><span>Schnee liegt</span><b>${Math.round(this.g.c.wx.snowCover * 100)} %</b></div>`;

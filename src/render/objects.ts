@@ -4,10 +4,10 @@
 import * as THREE from 'three';
 import { N, CELL, Zone } from '../config';
 import { City, Building } from '../city/city';
-import { Traffic } from '../city/traffic';
+import { Traffic, PUMP_X, PUMP_ISLAND, localToWorld } from '../city/traffic';
 import { Citizens } from '../city/citizens';
 import { CityLife, Icon, M_GARBAGE, M_POLICE, M_AMBULANCE, M_FIRE } from '../city/life';
-import { Geo, glowMaterial, nightUniform } from './geo';
+import { Geo, glowMaterial, nightUniform, lightPoolMaterial, updateLightPool, beamGeometry } from './geo';
 import { Particles, Birds, Blinkers } from './fx';
 import { buildArchetype, rotorGeometry, zoneKey, spinnersOf, wheelGeometry, gondolaGeometry, carouselGeometry } from './archetypes';
 import { hash01 } from '../core/rng';
@@ -78,6 +78,10 @@ export class ObjectsView {
   private cVer = -1;
   private props = new Map<string, Pool>();
   private carPools: Pool[] = []; private walkPools: Pool[] = []; private bikePools: Pool[] = [];
+  /** gas station hoses, parking garage barrier arms; garages / stations seen in the last rebuild */
+  /** headlight beams on the road at night */
+  private beams: THREE.InstancedMesh; private beamMat = lightPoolMaterial(0.26);
+  private hosePool: Pool; private armPool: Pool; private garages: Building[] = []; private armAng = new Map<number, number>();
   private rotors: Pool; private wheels: Pool; private gondolas: Pool; private carousels: Pool;
   private rotorList: { kind: string; x: number; y: number; z: number; rot: number; yaw: number; bid: number }[] = [];
   private parkPools: Record<string, Pool> = {};
@@ -119,6 +123,12 @@ export class ObjectsView {
     for (let k = 0; k < 3; k++) { const p = new Pool(personGeometry(k - 1), this.mat, 256); this.walkPools.push(p); this.group.add(p.mesh); }
     this.dogPool = new Pool(dogGeometry(), this.mat, 32); this.umbPool = new Pool(umbrellaGeometry(), this.mat, 64, false); this.group.add(this.dogPool.mesh, this.umbPool.mesh);
     for (let k = 0; k < 2; k++) { const p = new Pool(cyclistGeometry(k), this.mat, 96); this.bikePools.push(p); this.group.add(p.mesh); }
+    const hg = new Geo(); hg.box(0, -0.045, 0.5, 0.09, 0.09, 1, 0x111827); this.hosePool = new Pool(hg.build(false), this.mat, 32, false);
+    const ag = new Geo(); for (let k = 0; k < 6; k++) ag.box(0.25 + k * 0.48, -0.06, 0, 0.48, 0.12, 0.1, k % 2 ? 0xdc2626 : 0xf8fafc); this.armPool = new Pool(ag.build(false), this.mat, 16, false);
+    this.group.add(this.hosePool.mesh, this.armPool.mesh);
+    this.beams = new THREE.InstancedMesh(beamGeometry(), this.beamMat, 900); this.beams.count = 0; this.beams.frustumCulled = false; this.beams.renderOrder = 3;
+    this.beams.onBeforeRender = () => updateLightPool(this.beamMat);
+    this.group.add(this.beams);
     this.rotors = new Pool(rotorGeometry(), this.mat, 64);
     this.wheels = new Pool(wheelGeometry(), this.mat, 16); this.gondolas = new Pool(gondolaGeometry(), this.mat, 256); this.carousels = new Pool(carouselGeometry(), this.mat, 32);
     this.group.add(this.rotors.mesh, this.wheels.mesh, this.gondolas.mesh, this.carousels.mesh);
@@ -181,7 +191,7 @@ export class ObjectsView {
     const c = this.c, t = c.t;
     this.bVer = c.buildVersion;
     this.bInst = [];
-    this.rotorList = []; this.emitters = [];
+    this.rotorList = []; this.emitters = []; this.garages = [];
     this.blink.begin();
     const seen = new Set<number>();
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
@@ -196,6 +206,7 @@ export class ObjectsView {
       const prev = this.known.get(b.id);
       if (!this.firstBuild && (!prev || prev.key !== key) && this.growing.size < 40 && !(b.kind === 'zone' && b.type === Zone.Farm && b.level === 0) && b.svc !== 'island') this.startGrow(b, key, cx, y, cz, top.h, !prev);
       this.known.set(b.id, { key, x: cx, z: cz, y, w: b.w, d: b.d, h: top.h });
+      if (b.svc === 'parking') this.garages.push(b);
       if (this.growing.has(b.id)) continue;
       q.setFromAxisAngle(up, b.rot * Math.PI / 2);
       m.compose(v.set(cx, y, cz), q, s);
@@ -389,6 +400,7 @@ export class ObjectsView {
 
   private updateCars(time: number) {
     for (const p of this.carPools) p.begin();
+    const night = nightUniform.value > 0.2; let nb = 0;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const col = new THREE.Color();
     for (const car of this.traffic.cars) {
@@ -397,8 +409,9 @@ export class ObjectsView {
       m.compose(v.set(car.x, car.y, car.z), q, s);
       col.set(car.color);
       this.carPools[Math.min(12, car.model)].add(this.group, m, col, car.park > 0 ? 0 : 1);
+      if (night && nb < 900 && car.scale > 0.9 && !car.hold && car.park === 0) this.beams.setMatrixAt(nb++, m);
     }
-    for (const p of this.carPools) p.end();
+    this.beams.count = nb; if (nb) this.beams.instanceMatrix.needsUpdate = true;
     // pedestrians (3-pose walk cycle) and cyclists (2 pedal poses)
     for (const p of this.walkPools) p.begin();
     for (const p of this.bikePools) p.begin();
@@ -419,8 +432,58 @@ export class ObjectsView {
       this.walkPools[sp > 0.4 ? 2 : sp < -0.4 ? 0 : 1].add(this.group, m, col, 0);
     }
     this.updateLife(time, m, q, s, v, up, col);
+    // after the Stadtleben: standing scene vehicles and cars parked in garages go into the same pools
+    for (const p of this.carPools) p.end();
     for (const p of this.walkPools) p.end();
     for (const p of this.bikePools) p.end();
+  }
+
+  /** gas stations (hose, running pump display) and parking garages (parked cars on the decks, barrier arm) */
+  private updateMobility(time: number, m: THREE.Matrix4, q: THREE.Quaternion, s: THREE.Vector3, v: THREE.Vector3, up: THREE.Vector3, col: THREE.Color) {
+    const t = this.c.t, hp = this.hosePool, ap = this.armPool, zA = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3(), q2 = new THREE.Quaternion();
+    hp.begin(); ap.begin();
+    const seg = (a: number[], b: number[]) => {
+      dir.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const len = dir.length(); if (len < 0.01) return;
+      q.setFromUnitVectors(zA, dir.multiplyScalar(1 / len)); s.set(1, 1, len); m.compose(v.set(a[0], a[1], a[2]), q, s); hp.add(this.group, m, col.set(0x111827), 0);
+    };
+    for (const car of this.traffic.cars) {
+      const f = car.fuel; if (!f || f.done || car.into === undefined || car.into < 1) continue;
+      const st = this.c.buildings[f.b]; if (!st) continue;
+      const y = t.cellAvg(st.x, st.z), lx = PUMP_X[f.slot], ix = PUMP_ISLAND[f.slot], side = Math.sign(ix - lx);
+      const [px, pz] = localToWorld(st, ix - side * 0.36, -0.9), [cx, cz] = localToWorld(st, lx + side * 1.02, -0.9), [mx, mz] = localToWorld(st, (ix + lx) / 2, -0.9);
+      const P = [px, y + 0.78, pz], C = [cx, y + 0.82, cz], Mid = [mx, y + 0.45 + Math.sin(time * 3 + f.slot) * 0.03, mz];
+      seg(P, Mid); seg(Mid, C);
+      const [dx, dz] = localToWorld(st, ix - side * 0.33, -0.9);
+      this.dyn.add(dx, y + 1.38, dz, 0x4ade80, 1.3, Math.sin(time * 9 + f.slot) > -0.2 ? 4 : 2);
+    }
+    s.set(1, 1, 1);
+    const scale = this.citizens.scale, CC = [0xe9ecef, 0x1f2937, 0xb91c1c, 0x1d4ed8, 0x9ca3af, 0x065f46, 0xf59e0b, 0x374151, 0xf8fafc, 0x0ea5e9];
+    for (const g of this.garages) {
+      if (!this.c.buildings[g.id]) continue;
+      const y = t.cellAvg(g.x, g.z), a = g.rot * Math.PI / 2, used = Math.min(60, (g.uses || 0) * scale), n = Math.round(used / 60 * 40);
+      for (let k = 0; k < n; k++) {
+        const deck = (k / 10) | 0, j = k % 10, row = j % 2, col5 = (j >> 1);
+        const lx = -6.6 + col5 * 2.4, lz = row ? 4.6 : -4.6, [wx, wz] = localToWorld(g, lx, lz);
+        q.setFromAxisAngle(up, a + (row ? 0 : Math.PI));
+        m.compose(v.set(wx, y + 0.06 + deck * 3 + 0.01, wz), q, s);
+        const h = hash01(g.seed + k, 5);
+        this.carPools[Math.floor(h * 6)].add(this.group, m, col.set(CC[Math.floor(hash01(g.seed + k, 7) * CC.length)]), 0);
+      }
+      // barrier lifts while a car drives in or out
+      const [gx, gz] = this.traffic.gateOf(g);
+      let busy = false;
+      for (const car of this.traffic.cars) {
+        if ((car.into !== undefined && car.to && Math.abs(car.to[0] - gx) + Math.abs(car.to[1] - gz) < 0.5 && car.into > 0.15) || (car.out !== undefined && car.out < 0.9 && car.from && Math.abs(car.from[0] - gx) + Math.abs(car.from[1] - gz) < 0.5)) { busy = true; break; }
+      }
+      const cur = this.armAng.get(g.id) ?? 0, tgt = busy ? 1.35 : 0, nv = cur + (tgt - cur) * 0.12;
+      this.armAng.set(g.id, nv);
+      const [bx, bz] = localToWorld(g, 4.45, 7.95);
+      q.setFromAxisAngle(up, a); q2.setFromAxisAngle(zA, nv); q.multiply(q2);
+      m.compose(v.set(bx, y + 1.0, bz), q, s); ap.add(this.group, m, col.set(0xffffff), 0);
+      const [lx2, lz2] = localToWorld(g, 7.7, 7.9);
+      this.dyn.add(lx2, y + 2.2, lz2, used >= 59 ? 0xff2a2a : 0x22c55e, 1.6, 2);
+    }
+    hp.end(); ap.end();
   }
 
   /** Stadtleben: ambient people, dogs, umbrellas, scene vehicles, blue lights, icons, smoke */
@@ -459,6 +522,7 @@ export class ObjectsView {
         this.carPools[sv.model].add(this.group, m, col.set(sv.color), 1);
         this.vehLights(sv.model, sv.x, sv.y, sv.z, sv.yaw, sv.lights === 'hazard' ? 'hazard' : 'blue', time);
       }
+      this.updateMobility(time, m, q, s, v, up, col);
       for (const car of this.traffic.cars) if (car.model >= 8 && car.model !== 12 && car.scale > 0.5) this.vehLights(car.model, car.x, car.y, car.z, car.yaw, car.model === M_GARBAGE ? 'orange' : 'blue', time);
       for (const sc2 of L.scenes) {
         for (const i of sc2.icons) this.icon(ic++, i.x, i.y + Math.sin(time * 2 + i.x) * 0.25, i.z, i.icon);

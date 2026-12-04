@@ -45,6 +45,8 @@ export function businessName(b: Building, city = 'Neustadt'): string {
     if (s.id === 'school') return `Grundschule ${pick(['am Park', 'an der Linde', 'Sonnenhügel', 'am Bach', 'Regenbogen'], 4)}`;
     if (s.id === 'highschool') return `${pick(['Goethe', 'Schiller', 'Humboldt', 'Kepler', 'Curie', 'Lessing'], 4)}-Gymnasium`;
     if (s.id === 'university') return `Universität ${city}`;
+    if (s.id === 'fuel') return `${['Nordtank', 'Fluxa', 'PetroMax'][b.variant % 3]} ${pick(['Ringstraße', 'am Kreisel', 'Ortsmitte', 'Nord', 'Süd'], 4)}`;
+    if (s.id === 'parking') return `Parkhaus ${pick(['Zentrum', 'am Markt', 'Altstadt', 'City', 'Rathaus'], 4)}`;
     return s.name;
   }
   if (b.type === Zone.Res) return b.level === 1 ? `Wohnhaus Familie ${name}` : b.level === 2 ? `Wohnhaus ${nice}` : `Wohnturm ${brand}`;

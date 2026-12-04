@@ -28,6 +28,17 @@ export class Sim {
   towers = new Uint8Array(N * N);
   /** number of high-rises and the current limit (only some buildings may become one) */
   towerN = 0; towerMax = 0;
+  /** gas station / parking garage within reach of each cell (bit 1 = gas station, bit 2 = garage) */
+  mob = new Uint8Array(N * N); fuelN = 0; parkN = 0;
+  countMobility() {
+    const c = this.c, M = this.mob; M.fill(0); this.fuelN = 0; this.parkN = 0;
+    for (const b of c.buildings) {
+      if (!b || b.kind !== 'svc' || (b.svc !== 'fuel' && b.svc !== 'parking')) continue;
+      const fuel = b.svc === 'fuel', R = SVC[b.svc].radius, bit = fuel ? 1 : 2, cx = b.x + (b.w >> 1), cz = b.z + (b.d >> 1);
+      if (fuel) this.fuelN++; else this.parkN++;
+      for (let z = Math.max(0, cz - R); z <= Math.min(N - 1, cz + R); z++) for (let x = Math.max(0, cx - R); x <= Math.min(N - 1, cx + R); x++) M[z * N + x] |= bit;
+    }
+  }
   constructor(public c: City) {}
 
   /** rebuild the high-rise neighbourhood map */
@@ -228,7 +239,7 @@ export class Sim {
     const flowPen = st.trafficFlow < 60 ? (60 - st.trafficFlow) / 3 : 0;
     const edu = [0, 0, 0, 0], classes = [0, 0, 0], needSum = new Array(8).fill(0);
     const healthPolicy = (c.policy('health') ? 6 : 0) - (wx.hasEvent('flu') ? 12 : 0);
-    this.countTowers();
+    this.countTowers(); this.countMobility();
     for (const b of c.buildings) {
       if (!b || b.kind !== 'zone') continue;
       const i = (b.z + (b.d >> 1)) * N + b.x + (b.w >> 1);
@@ -277,6 +288,10 @@ export class Sim {
       }
       // skyline bonus: high-rises nearby bring prestige, views and passers-by
       if (TOWER_TYPES.includes(b.type)) { const nt = this.towers[i] - (b.level >= 3 ? 1 : 0); if (nt > 0) add(res ? 'Hochhaus in der Nähe (Prestige)' : 'Hochhaus in der Nähe (Kundschaft)', Math.min(8, 3 + nt * 1.5)); }
+      // gas stations and parking garages
+      const mob = this.mob[i];
+      if (res && b.occ > 0) { if (mob & 1) add('Tankstelle in der Nähe', 3); else if (pop >= 800) add('Weiter Weg zur Tankstelle', -2); }
+      if (b.type === Zone.Com || b.type === Zone.Office || b.type === Zone.Leisure) { if (mob & 2) add('Parkhaus in der Nähe', 5); else if (pop >= 2500 && b.level >= 2) add('Parkplatzmangel', -3); }
       if (!b.powered) { add('Kein Strom', -25); powerShort++; }
       if (!b.watered) { add('Kein Wasser', -25); waterShort++; }
       if (b.sewered === false) { add('Abwasser läuft über', -15); sewShort++; }

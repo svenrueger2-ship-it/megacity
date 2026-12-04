@@ -380,6 +380,16 @@ export class AiBuilder {
       if (c.day - (this.svcAt.get(id) ?? -99) < 4) continue; // coverage fields only refresh every few days
       if (this.place(id, 'near', false, tgt[0], tgt[1])) { this.svcAt.set(id, c.day); this.say(`${name} gebaut – mehr Zufriedenheit im Viertel`, true); return 'svc'; }
     }
+    // gas stations (roughly one per 3.000 residents) and parking garages for the busy centre
+    const nFuel = c.buildings.filter((b) => b && b.svc === 'fuel').length, nPark = c.buildings.filter((b) => b && b.svc === 'parking').length;
+    if (st.pop > 300 && c.svcUnlocked('fuel') && nFuel < 1 + Math.floor(st.pop / 3000) && this.afford(c.price(SVC.fuel.cost) * 1.5) && c.day - (this.svcAt.get('fuel') ?? -99) >= 6) {
+      const a = c.ai; this.svcAt.set('fuel', c.day);
+      if ((!nFuel && this.place('fuel', 'near', true, a.cx, a.cz)) || this.place('fuel', 'edge', true)) { this.say('Tankstelle eröffnet', false); return 'svc'; }
+    }
+    if (st.pop > 2500 && c.svcUnlocked('parking') && nPark < Math.floor(st.pop / 4000) + 1 && this.afford(c.price(SVC.parking.cost) * 1.5) && c.day - (this.svcAt.get('parking') ?? -99) >= 8) {
+      const a = c.ai; this.svcAt.set('parking', c.day);
+      if (this.place('parking', 'near', true, a.cx, a.cz)) { this.say('Parkhaus im Zentrum gebaut', false); return 'svc'; }
+    }
     // little parks when the town lacks leisure (cheap, raise happiness and land value)
     if (st.pop >= 120 && st.needs[3] < 35 && this.afford(c.price(SVC.park.cost) * 2)) { const r = this.smallPark(); if (r) return r; }
     // hospital capacity

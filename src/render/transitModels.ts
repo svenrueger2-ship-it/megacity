@@ -74,6 +74,8 @@ export function vehicleModel(kind: string): THREE.BufferGeometry {
 
 /** dispatch for archetypes.ts – returns true for transport buildings */
 export function transitModel(g: Geo, id: string, v: number): boolean {
+  if (id === 'fuel') { fuelStation(g, v); return true; }
+  if (id === 'parking') { parkingGarage(g, v); return true; }
   const s = SVC[id]; if (!s?.tr) return false;
   const W = s.w * S, D = s.d * S;
   void v;
@@ -154,4 +156,71 @@ export function transitModel(g: Geo, id: string, v: number): boolean {
     }
   }
   return false;
+}
+
+// ------------------------------------------------------------------ gas station & parking garage (local +z faces the street)
+const BRANDS = [0xdc2626, 0x16a34a, 0x2563eb];
+/** a slab seen from below (normal down) – lit canopy / deck ceilings */
+function ceiling(g: Geo, x0: number, x1: number, z0: number, z1: number, y: number, col: number, glow: number) { g.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], col, glow); }
+function fuelStation(g: Geo, v: number) {
+  const B = BRANDS[v % 3];
+  g.ground(0, 0.04, 0, 15.8, 15.8, 0x8b9099);
+  for (const x of [-5.2, 0, 5.2]) for (const sx of [-1.25, 1.25]) g.ground(x + sx, 0.05, 0.6, 0.12, 6.4, 0xe5e7eb);
+  // pump islands with two pumps each (display glows at night)
+  for (const ix of [-2.6, 2.6]) {
+    g.box(ix, 0.04, 0.4, 1.1, 0.22, 4.6, 0xd1d5db, { top: 0xe5e7eb });
+    for (const pz of [-0.9, 1.7]) {
+      g.box(ix, 0.26, pz, 0.62, 1.75, 0.55, 0xf8fafc, { top: B });
+      g.box(ix, 1.15, pz, 0.64, 0.42, 0.57, 0x0f172a, { glow: 0.85 });
+      g.box(ix, 1.95, pz, 0.66, 0.22, 0.6, B, { glow: 0.4 });
+      for (const sx of [-0.33, 0.33]) g.box(ix + sx, 0.5, pz, 0.05, 0.55, 0.12, 0x111827); // nozzles
+    }
+    g.box(ix, 0.26, 3.2, 0.5, 0.7, 0.4, 0xfacc15); // bollard
+  }
+  // canopy
+  for (const [px, pz] of [[-2.6, -2.2], [2.6, -2.2], [-2.6, 3.0], [2.6, 3.0]]) g.box(px, 0.26, pz, 0.36, 4.4, 0.36, 0xe5e7eb);
+  g.box(0, 4.62, 0.4, 14, 0.7, 8.6, 0xf8fafc, { top: 0xcbd5e1 });
+  g.box(0, 4.72, 0.4, 14.12, 0.42, 8.72, B, { glow: 0.55 });
+  ceiling(g, -7, 7, -3.9, 4.7, 4.6, 0xfff6d5, 0.95);
+  // shop with glass front, sign band and a little car wash
+  g.box(-2.6, 0.04, -6.0, 9.6, 3.4, 3.6, 0xf1f5f9, { top: 0x94a3b8 });
+  g.box(-3.4, 0.35, -4.18, 6.6, 2.3, 0.06, 0x8ec9e8, { glow: 0.55 });
+  g.box(-2.6, 3.44, -4.17, 9.6, 0.62, 0.12, B, { glow: 0.75 });
+  g.box(5.2, 0.04, -6.0, 4.6, 3.2, 3.6, 0xe5e7eb, { top: 0x64748b });
+  g.box(5.2, 0.04, -4.18, 3.2, 2.6, 0.05, 0x1f2937);
+  for (let k = 0; k < 3; k++) g.box(5.2, 2.75 - k * 0.0, -4.16, 3.8, 0.12, 0.05, k === 0 ? 0x38bdf8 : 0x0ea5e9, { glow: 0.6 });
+  // price pylon at the street corner
+  g.box(7.0, 0, 6.9, 0.5, 4.2, 0.4, 0x1f2937);
+  g.box(7.0, 4.2, 6.9, 1.4, 2.6, 0.5, B, { glow: 0.35 });
+  for (let k = 0; k < 3; k++) g.box(7.0, 4.45 + k * 0.7, 7.17, 1.0, 0.42, 0.04, 0xfff3c4, { glow: 1 });
+  // air pump, bins, a few plants
+  g.box(-7.0, 0.04, 3.4, 0.4, 1.3, 0.4, 0x1d4ed8); g.box(-7.0, 0.04, -2.0, 0.6, 0.9, 0.6, 0x334155);
+  for (const [px, pz] of [[-7.1, 7.1], [-7.1, -7.4], [7.3, -7.6]]) g.blob(px, 0.04, pz, 0.7, 1.2, 0x2f7d32);
+}
+function parkingGarage(g: Geo, v: number) {
+  const CON = 0xc9c4ba, STRIPE = [0x2563eb, 0x0891b2, 0x7c3aed][v % 3];
+  g.ground(0, 0.04, 0, 15.8, 15.8, 0x6b7280);
+  // parking area (lx -7.8..4.2) with three upper decks; ramp tower on the right (lx 4.2..8)
+  for (const y of [3, 6, 9]) {
+    g.box(-1.8, y - 0.38, 0, 12.0, 0.38, 15.6, CON, { top: y === 9 ? 0x6b7280 : 0x8b8f96 });
+    ceiling(g, -7.8, 4.2, -7.8, 7.8, y - 0.39, 0xfff3c4, y === 9 ? 0.55 : 0.55);
+    // parapets with a coloured band
+    g.box(-1.8, y, 7.7, 12.0, 0.95, 0.2, CON); g.box(-1.8, y, -7.7, 12.0, 0.95, 0.2, CON); g.box(-7.7, y, 0, 0.2, 0.95, 15.6, CON);
+    g.box(-1.8, y + 0.55, 7.81, 12.0, 0.22, 0.03, STRIPE); g.box(-1.8, y + 0.55, -7.81, 12.0, 0.22, 0.03, STRIPE); g.box(-7.81, y + 0.55, 0, 0.03, 0.22, 15.6, STRIPE);
+  }
+  for (const lx of [-7.6, -3.0, 1.8]) for (const lz of [-7.6, 0, 7.6]) g.box(lx, 0, lz, 0.35, 9, 0.35, CON);
+  // parking bay lines on every deck
+  for (const y of [0.06, 3.01, 6.01, 9.01]) for (const lx of [-7.8, -5.4, -3.0, -0.6, 1.8, 4.2]) for (const lz of [-4.6, 4.6]) g.ground(lx, y, lz, 0.1, 4.6, 0xf8fafc);
+  // ramp tower with slanted ramp bands, dark entrance and a big "P"
+  g.box(6.1, 0.04, 0, 3.8, 10.2, 15.6, 0xd6d3d1, { top: 0x9ca3af });
+  for (let k = 0; k < 6; k++) { const y0 = 0.8 + k * 1.6; g.quad([8.02, y0, 7.6], [8.02, y0, -7.6], [8.02, y0 + 1.5, -7.6], [8.02, y0 + 0.3, 7.6], 0x57534e); }
+  g.box(6.1, 0.04, 7.8, 2.9, 2.7, 0.06, 0x0b1220);
+  g.box(6.1, 2.85, 7.84, 3.4, 0.5, 0.06, 0x16a34a, { glow: 0.9 }); // "frei" light band
+  g.box(4.45, 0.04, 7.95, 0.3, 1.05, 0.3, 0xfacc15);
+  g.box(6.1, 10.4, 6.6, 2.6, 2.6, 0.35, 0x1d4ed8, { glow: 0.7 });
+  g.box(5.55, 10.75, 6.8, 0.38, 1.9, 0.04, 0xffffff, { glow: 1 }); g.box(6.25, 12.27, 6.8, 1.0, 0.38, 0.04, 0xffffff, { glow: 1 });
+  g.box(6.25, 11.3, 6.8, 1.0, 0.38, 0.04, 0xffffff, { glow: 1 }); g.box(6.75, 11.3, 6.8, 0.38, 1.35, 0.04, 0xffffff, { glow: 1 });
+  // pay machine & pedestrian stairs
+  g.box(3.6, 0.04, 7.4, 0.5, 1.5, 0.4, 0x334155); g.box(3.6, 0.9, 7.62, 0.36, 0.3, 0.02, 0x7dd3fc, { glow: 0.9 });
+  g.box(-6.6, 0, 7.4, 1.8, 10, 0.8, 0x94a3b8); g.box(-6.6, 0.3, 7.82, 1.2, 9.2, 0.05, 0x8ec9e8, { glow: 0.4 });
 }

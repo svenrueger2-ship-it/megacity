@@ -19,6 +19,15 @@ export interface Car {
   from?: [number, number]; to?: [number, number];
   /** progress of pulling out (0..1) and of driving in after parking (0..1) */
   out?: number; into?: number; curb?: [number, number];
+  /** detour via a gas station: pump slot, refuel timer and the rest of the trip */
+  fuel?: { b: number; slot: number; t: number; yaw: number; next: Int32Array; nextTo?: [number, number]; done?: boolean };
+}
+/** pump lanes of a gas station (local x, cars stand along local z) and the island each one tanks at */
+export const PUMP_X = [-5.2, 0, 5.2], PUMP_ISLAND = [-2.6, 2.6, 2.6];
+/** local → world for a 2×2 building with rotation */
+export function localToWorld(b: Building, lx: number, lz: number): [number, number] {
+  const cx = (b.x + b.w / 2) * CELL, cz = (b.z + b.d / 2) * CELL, a = b.rot * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
+  return [cx + lx * ca + lz * sa, cz - lx * sa + lz * ca];
 }
 
 class Heap {
@@ -76,7 +85,10 @@ export class Traffic {
   occ = new Uint8Array(N * N);     // cars currently in each road cell
   load = new Float32Array(N * N);  // smoothed traffic volume per cell (for heat map + routing)
   maxCars = 350;
-  private lists: { res: Building[]; work: Building[]; shop: Building[]; ind: Building[] } = { res: [], work: [], shop: [], ind: [] };
+  private lists: { res: Building[]; work: Building[]; shop: Building[]; ind: Building[]; fuel: Building[]; parking: Building[] } = { res: [], work: [], shop: [], ind: [], fuel: [], parking: [] };
+  /** cars at (or on their way to) the pumps of each gas station */
+  pumps = new Map<number, (Car | null)[]>();
+  onRefuel: ((car: Car, station: Building) => void) | null = null;
   private listVer = -1;
   private acc = new Map<number, number>();
   private gScore = new Float32Array(N * N);
@@ -215,13 +227,13 @@ export class Traffic {
   private refreshLists() {
     if (this.listVer === this.c.buildVersion + this.c.roadsVersion * 1e7) return;
     this.listVer = this.c.buildVersion + this.c.roadsVersion * 1e7;
-    const L = this.lists; L.res = []; L.work = []; L.shop = []; L.ind = [];
+    const L = this.lists; L.res = []; L.work = []; L.shop = []; L.ind = []; L.fuel = []; L.parking = [];
     this.acc.clear();
     for (const b of this.c.buildings) {
       if (!b || b.abandoned) continue;
       const a = this.accessRoad(b); if (a < 0) continue;
       this.acc.set(b.id, a);
-      if (b.kind === 'svc') { if (b.cap > 0) L.work.push(b); continue; }
+      if (b.kind === 'svc') { if (b.svc === 'fuel') L.fuel.push(b); else if (b.svc === 'parking') L.parking.push(b); if (b.cap > 0) L.work.push(b); continue; }
       if (b.type === Zone.Res) { if (b.occ > 0) L.res.push(b); }
       else { L.work.push(b); if (b.type === Zone.Com) L.shop.push(b); if (b.type === Zone.Ind) L.ind.push(b); }
     }
@@ -279,6 +291,59 @@ export class Traffic {
     out.reverse();
     return Int32Array.from(out);
   }
+
+  // ------------------------------------------------------------------ gas stations & parking garages
+  /** where a car stands at pump lane k (world x, z and heading) */
+  pumpSpot(b: Building, k: number): [number, number, number] { const [x, z] = localToWorld(b, PUMP_X[k], 0.4); return [x, z, b.rot * Math.PI / 2]; }
+  private freePump(b: Building): number {
+    let sl = this.pumps.get(b.id); if (!sl) this.pumps.set(b.id, sl = [null, null, null]);
+    for (let k = 0; k < sl.length; k++) { const o = sl[k]; if (!o || !o.alive || !o.fuel || o.fuel.b !== b.id || o.fuel.done) { sl[k] = null; return k; } }
+    return -1;
+  }
+  /** a detour via the nearest gas station with a free pump (from road cell a to road cell b), or null */
+  planFuel(a: number, b: number): { st: Building; slot: number; p1: Int32Array; p2: Int32Array } | null {
+    this.refreshLists();
+    const ax = a % N, az = (a / N) | 0, bx = b % N, bz = (b / N) | 0;
+    const cand = this.lists.fuel.map((st) => { const r = this.acc.get(st.id)!; const rx = r % N, rz = (r / N) | 0; return { st, r, d: Math.abs(rx - ax) + Math.abs(rz - az) + Math.abs(rx - bx) + Math.abs(rz - bz) }; })
+      .filter((o) => o.r !== a && o.r !== b && o.d < 110).sort((p, q) => p.d - q.d);
+    for (const o of cand.slice(0, 3)) {
+      const slot = this.freePump(o.st); if (slot < 0) continue;
+      const p1 = this.findPath(a, o.r), p2 = p1 && this.findPath(o.r, b);
+      if (p1 && p2 && p1.length >= 2 && p2.length >= 2) return { st: o.st, slot, p1, p2 };
+    }
+    return null;
+  }
+  /** start a trip with a stop at the pumps; the rest of the trip follows after tanking */
+  startFuelTrip(plan: { st: Building; slot: number; p1: Int32Array; p2: Int32Array }, o: { cid: number; model: number; color: number; dest: number; from?: [number, number]; to?: [number, number] }): Car {
+    const [x, z, yaw] = this.pumpSpot(plan.st, plan.slot);
+    const car = this.startCar(plan.p1, { ...o, to: [x, z] });
+    car.fuel = { b: plan.st.id, slot: plan.slot, t: 0, yaw, next: plan.p2, nextTo: o.to };
+    this.pumps.get(plan.st.id)![plan.slot] = car;
+    return car;
+  }
+  private leavePump(car: Car) {
+    const f = car.fuel!; f.done = true;
+    const st = this.c.buildings[f.b];
+    if (st) { st.uses = (st.uses || 0) + 1; this.onRefuel?.(car, st); }
+    const sl = this.pumps.get(f.b); if (sl && sl[f.slot] === car) sl[f.slot] = null;
+    car.path = f.next; car.k = 0; car.t = 0; car.park = 0; car.into = undefined; car.curb = undefined; car.lane = 0; car.speed = 0; car.wait = 0;
+    car.from = [car.x, car.z]; car.to = f.nextTo; car.out = 0; car.hold = true;
+    this.occ[car.path[0]]++;
+  }
+  /** a parking garage near a destination with a free space (scale: residents per tracked citizen) */
+  parkingFor(dest: Building, scale: number): Building | null {
+    this.refreshLists();
+    const dx = dest.x + dest.w / 2, dz = dest.z + dest.d / 2;
+    let best: Building | null = null, bd = 1e9;
+    for (const g of this.lists.parking) {
+      const d = Math.max(Math.abs(g.x + 1 - dx), Math.abs(g.z + 1 - dz));
+      if (d > 7.5 || d >= bd || ((g.uses || 0) + 1) * scale > 60) continue;
+      best = g; bd = d;
+    }
+    return best;
+  }
+  /** the gate of a parking garage (cars drive in and out here) */
+  gateOf(g: Building): [number, number] { return localToWorld(g, 6.1, 5.2); }
 
   /** hourly trip intensity – morning & evening rush hours */
   static profile(h: number): number {
@@ -401,7 +466,18 @@ export class Traffic {
           car.x = ax + (bx - ax) * e; car.z = az + (bz - az) * e;
           const want = Math.atan2(bx - ax, bz - az); let dy = want - car.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; car.yaw += dy * Math.min(1, dt * 4);
           car.y = this.c.t.heightAt(car.x, car.z) + 0.12;
-          if (car.into >= 1) { car.alive = false; this.onArrive?.(car); }
+          if (car.into >= 1) {
+            const f = car.fuel;
+            if (f && !f.done) { // at the pump: line up with the lane, tank, drive on to the real destination
+              f.t += dt;
+              let dy2 = f.yaw - car.yaw; while (dy2 > Math.PI) dy2 -= Math.PI * 2; while (dy2 < -Math.PI) dy2 += Math.PI * 2;
+              if (Math.abs(dy2) > Math.PI / 2) { dy2 += dy2 > 0 ? -Math.PI : Math.PI; }
+              car.yaw += dy2 * Math.min(1, dt * 3);
+              if (f.t > 5.5 || !this.c.buildings[f.b]) this.leavePump(car);
+              continue;
+            }
+            car.alive = false; this.onArrive?.(car);
+          }
           continue;
         }
         car.lane = Math.min(1.7, car.lane + dt * 1.2); car.speed = Math.max(0, car.speed - dt * 6);
@@ -416,6 +492,10 @@ export class Traffic {
         continue;
       }
       if (car.hold) {
+        if (car.fuel?.done && car.out === 0) { // after tanking: wait at the pump until the lane is free
+          const sx = car.x, sz = car.z, sy = car.yaw; this.place(car); const ok = this.roomAt(car) && this.takeDoor(car.from!, car); car.x = sx; car.z = sz; car.yaw = sy; car.y = this.c.t.heightAt(sx, sz) + 0.12;
+          if (ok) { car.hold = false; this.addBody(car); } else { car.wait += dt; if (car.wait > 30) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } continue; }
+        } else
         if (this.roomAt(car) && (!car.from || this.takeDoor(car.from, car))) { car.hold = false; car.scale = 1; this.addBody(car); }
         else { car.wait += dt; if (car.wait > 30) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } continue; }
       }

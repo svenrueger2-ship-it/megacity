@@ -25,6 +25,10 @@ export interface Citizen {
   agent: 'car' | 'walk' | 'transit' | null;
   arriveAt: number;                     // off-screen trips (no car, far away)
   log: string[];
+  /** tank level 0..1 – nearly empty: the next car trip goes via a gas station */
+  fuel?: number;
+  /** parking garage where the car stands while its owner is at work / shopping */
+  parked?: number;
 }
 export interface Walker {
   cid: number; path: Int32Array; k: number; t: number; x: number; y: number; z: number; yaw: number; speed: number; side: number; alive: boolean; bike?: boolean;
@@ -51,6 +55,11 @@ export class Citizens {
 
   constructor(public c: City, public traffic: Traffic) {
     traffic.onArrive = (car) => this.arrived(car.cid, car.dest);
+    traffic.onRefuel = (car) => {
+      c.money += 3 * Math.min(20, this.scale); // fuel tax
+      const ci = this.list.get(car.cid); if (!ci) return;
+      ci.fuel = 1; this.note(ci, 'hat getankt');
+    };
     c.tr.onArrive = (cid) => { const ci = this.list.get(cid); if (ci && ci.at === 'travel') { ci.arriveAt = 0; this.arrived(cid, ci.dest); } };
     c.tr.scale = () => this.scale;
   }
@@ -85,6 +94,10 @@ export class Citizens {
       while (n < w && this.list.size < this.maxTracked) { this.add(h, jobs); n++; }
     }
     // unemployed workers look for a job
+    // parked cars per garage follow the tracked citizens (self-healing after loading / removed citizens)
+    const parked = new Map<number, number>();
+    for (const ci of this.list.values()) if (ci.parked !== undefined) { if (c.buildings[ci.parked]?.svc === 'parking') parked.set(ci.parked, (parked.get(ci.parked) || 0) + 1); else ci.parked = undefined; }
+    for (const b of c.buildings) if (b && b.svc === 'parking') b.uses = parked.get(b.id) || 0;
     for (const ci of this.list.values()) if (ci.kind === 'worker' && ci.work < 0 && jobs.length && this.rng.chance(0.3)) this.assignJob(ci, jobs);
   }
 
@@ -98,7 +111,7 @@ export class Citizens {
       kind, at: 'home', goal: 'home', dest: home.id,
       leave: 5.8 + r.next() * 3.2, back: 15 + r.next() * 4.2, nextAct: 0,
       car: kind === 'kid' ? -1 : r.chance(kind === 'senior' ? 0.45 : 0.72) ? (r.chance(0.04) ? 6 : r.int(0, 5)) : -1,
-      color: r.pick(CAR_COLS), shirt: r.pick(SHIRTS), agent: null, arriveAt: 0, log: [],
+      color: r.pick(CAR_COLS), shirt: r.pick(SHIRTS), agent: null, arriveAt: 0, log: [], fuel: 0.15 + r.next() * 0.85,
     };
     if (kind === 'worker' && jobs.length) this.assignJob(ci, jobs);
     ci.nextAct = this.clock + r.next() * 2;
@@ -157,7 +170,10 @@ export class Citizens {
   private travel(ci: Citizen, goal: Activity, dest: Building) {
     const c = this.c, from = c.buildings[ci.dest] || c.buildings[ci.home];
     if (!from) return;
-    const a = this.traffic.accessRoadOf(from), b = this.traffic.accessRoadOf(dest);
+    // the car of this citizen stands in a parking garage: it is picked up there (or fetched later)
+    const pg = ci.parked !== undefined ? c.buildings[ci.parked] : undefined;
+    if (ci.parked !== undefined) { ci.parked = undefined; if (pg) pg.uses = Math.max(0, (pg.uses || 0) - 1); }
+    let a = this.traffic.accessRoadOf(from), b = this.traffic.accessRoadOf(dest);
     const label: Record<Activity, string> = { work: 'zur Arbeit', home: 'nach Hause', shop: 'einkaufen', park: 'in den Park', school: 'zur Schule', travel: '' };
     if (a < 0 || b < 0 || a === b) { ci.at = goal; ci.dest = dest.id; this.note(ci, `geht ${label[goal]}`); return; }
     const dist = Math.abs((a % N) - (b % N)) + Math.abs(((a / N) | 0) - ((b / N) | 0));
@@ -176,6 +192,15 @@ export class Citizens {
     }
     const drive = ci.car >= 0 && dist > 5;
     const bike = !drive && dist > 7;
+    // by car: start at the parking garage, park in a garage near the destination
+    let fromDoor = this.traffic.doorOf(from, a), toDoor = this.traffic.doorOf(dest, b), garage: Building | null = null;
+    if (drive) {
+      if (pg && pg.svc === 'parking') { const ga = this.traffic.accessRoadOf(pg); if (ga >= 0 && ga !== b) { a = ga; fromDoor = this.traffic.gateOf(pg); } }
+      if (goal !== 'home' && dest.svc !== 'parking') {
+        const g = this.traffic.parkingFor(dest, this.scale), gb = g ? this.traffic.accessRoadOf(g) : -1;
+        if (g && gb >= 0 && gb !== a) { garage = g; b = gb; toDoor = this.traffic.gateOf(g); }
+      }
+    }
     const path = this.traffic.findPath(a, b, !drive);
     if (bike && (!path || this.walkers.length >= this.maxWalkers || dist > 70)) { // too far to walk: bike/bus "off-screen"
       ci.goal = goal; ci.at = 'travel'; ci.dest = dest.id; ci.agent = null; ci.arriveAt = this.clock + 0.4 + dist * 0.06;
@@ -184,8 +209,16 @@ export class Citizens {
     if (!path) { ci.at = goal; ci.dest = dest.id; return; }
     ci.goal = goal; ci.at = 'travel'; ci.dest = dest.id;
     if (drive && this.traffic.cars.length < this.traffic.maxCars) {
-      this.traffic.startCar(path, { cid: ci.id, model: ci.car, color: ci.color, dest: dest.id, from: this.traffic.doorOf(from, a), to: this.traffic.doorOf(dest, b) });
-      ci.agent = 'car'; this.note(ci, `fährt ${label[goal]}`);
+      const o = { cid: ci.id, model: ci.car, color: ci.color, dest: dest.id, from: fromDoor, to: toDoor };
+      ci.fuel = (ci.fuel ?? 1) - 0.04 - path.length * 0.0012;
+      const plan = ci.fuel < 0.22 ? this.traffic.planFuel(a, b) : null;
+      if (plan) { this.traffic.startFuelTrip(plan, o); this.note(ci, 'Tank fast leer – fährt erst zur Tankstelle'); }
+      else {
+        this.traffic.startCar(path, o);
+        if (ci.fuel < -0.3) { ci.fuel = 1; this.note(ci, 'hat außerhalb der Stadt getankt (keine Tankstelle erreichbar)'); }
+      }
+      if (garage) { ci.parked = garage.id; garage.uses = (garage.uses || 0) + 1; }
+      ci.agent = 'car'; this.note(ci, `fährt ${label[goal]}${garage ? ' (parkt im Parkhaus)' : ''}`);
     } else if (!drive && this.walkers.length < this.maxWalkers) {
       // step out of the front door onto the sidewalk on the building's side, and in at the destination
       const pre = this.traffic.doorOf(from, a, 0.9), post = this.traffic.doorOf(dest, b, 0.9);

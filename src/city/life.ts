@@ -324,7 +324,10 @@ export class CityLife {
     if (this.traffic.occ[a] >= (ROADS[this.c.road[a]]?.capacity || 1)) return null;
     const path = this.traffic.findPath(a, b, false, 5000); if (!path || path.length < 3) return null;
     const m = model >= 0 ? model : this.carModel();
-    const car = this.traffic.startCar(path, { cid: -2, model: m, color: color >= 0 ? color : m === 6 ? 0xffffff : r.pick(CAR_COLS), dest: -1, from: fromDoor, to: this.carDoor(b) ?? undefined });
+    const o = { cid: -2, model: m, color: color >= 0 ? color : m === 6 ? 0xffffff : r.pick(CAR_COLS), dest: -1, from: fromDoor, to: this.carDoor(b) ?? undefined };
+    // now and then a passing car stops at a gas station on the way
+    const plan = model < 0 && m <= 6 && r.chance(0.14) ? this.traffic.planFuel(a, b) : null;
+    const car = plan ? this.traffic.startFuelTrip(plan, o) : this.traffic.startCar(path, o);
     if (maxSpeed) car.maxSpeed = maxSpeed;
     if (model < 0) this.cars.push(car);
     return car;

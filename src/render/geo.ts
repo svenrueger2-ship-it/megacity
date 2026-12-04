@@ -226,3 +226,41 @@ export function glowMaterial(opts: THREE.MeshStandardMaterialParameters = {}, sw
   if (sway) m.customProgramCacheKey = () => 'sway' + sway;
   return m;
 }
+
+// ------------------------------------------------------------------ night light on the ground (additive, vertex-coloured)
+/** additive material for light pools / headlight beams: black = invisible, brightness follows the night */
+export function lightPoolMaterial(strength: number): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  m.color.setScalar(0);
+  (m as unknown as { userData: { k: number } }).userData.k = strength;
+  return m;
+}
+/** call once per frame before rendering */
+export function updateLightPool(m: THREE.MeshBasicMaterial) { const n = nightUniform.value; m.color.setScalar(Math.max(0, n - 0.15) / 0.85 * (m.userData.k as number)); }
+/** flat disc (fan) on the ground: warm centre fading to black at the rim */
+export function poolGeometry(cx: number, cz: number, r: number, y: number, col: [number, number, number]): THREE.BufferGeometry {
+  const pos: number[] = [], c: number[] = [], seg = 18;
+  for (let i = 0; i < seg; i++) {
+    const a0 = i / seg * Math.PI * 2, a1 = (i + 1) / seg * Math.PI * 2;
+    pos.push(cx, y, cz, cx + Math.cos(a1) * r, y, cz + Math.sin(a1) * r, cx + Math.cos(a0) * r, y, cz + Math.sin(a0) * r);
+    c.push(...col, 0, 0, 0, 0, 0, 0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  return g;
+}
+/** headlight beams of a car (local +z forward): two trapezoids on the road fading out with distance */
+export function beamGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [], c: number[] = [], y = 0.2, W = [1.0, 0.9, 0.68];
+  const quad = (x0: number, w0: number, z0: number, x1: number, w1: number, z1: number, c0: number, c1: number) => {
+    const a = [x0 - w0, y, z0], b = [x0 + w0, y, z0], d = [x1 - w1, y, z1], e = [x1 + w1, y, z1];
+    pos.push(...a, ...e, ...b, ...a, ...d, ...e);
+    const k0 = W.map((v) => v * c0), k1 = W.map((v) => v * c1);
+    c.push(...k0, ...k1, ...k0, ...k0, ...k1, ...k1);
+  };
+  for (const sx of [-0.62, 0.62]) { quad(sx, 0.35, 2.3, sx * 1.6, 1.3, 7, 0.9, 0.35); quad(sx * 1.6, 1.3, 7, sx * 2.2, 2.0, 13, 0.35, 0); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  return g;
+}
+

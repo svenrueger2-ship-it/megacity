@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { N, CELL, WATER_LEVEL } from '../config';
 import { City, DIRS } from '../city/city';
-import { Geo, glowMaterial } from './geo';
+import { Geo, glowMaterial, lightPoolMaterial, updateLightPool, poolGeometry } from './geo';
 import type { Signals } from '../city/signals';
 
 const TS = 128;          // tile size px
@@ -130,6 +130,8 @@ const grp = (r: number) => r === 4 || r === 6 ? 1 : r === 8 ? 2 : 0;
 export class RoadView {
   group = new THREE.Group();
   mesh: THREE.Mesh; bridges: THREE.Mesh; lamps: THREE.InstancedMesh;
+  /** warm pools of light on the street under every lamp (night only) */
+  pools: THREE.InstancedMesh;
   /** tunnel cells that are underground (cars there are hidden) */
   hiddenCells = new Uint8Array(N * N);
   private ver = -1; private terrainVer = -1;
@@ -146,7 +148,11 @@ export class RoadView {
     this.lamps = new THREE.InstancedMesh(lg.build(), glowMaterial(), 6000);
     this.lamps.geometry.setAttribute('iGlow', new THREE.InstancedBufferAttribute(new Float32Array(6000).fill(1), 1));
     this.lamps.count = 0; this.lamps.frustumCulled = false;
-    this.group.add(this.mesh, this.bridges, this.lamps);
+    const pm = lightPoolMaterial(0.32);
+    this.pools = new THREE.InstancedMesh(poolGeometry(1.4, 0, 5.2, 0.24, [1.0, 0.74, 0.42]), pm, 6000);
+    this.pools.count = 0; this.pools.frustumCulled = false; this.pools.renderOrder = 2;
+    this.pools.onBeforeRender = () => updateLightPool(pm);
+    this.group.add(this.mesh, this.bridges, this.lamps, this.pools);
     // traffic light: pole, arm over the lane, black housing (local +z faces the approaching cars)
     const pg = new Geo();
     pg.box(0, 0, 0, 0.24, 5.4, 0.24, 0x4b5563); pg.box(-1.1, 5.2, 0, 2.3, 0.18, 0.18, 0x4b5563);
@@ -278,7 +284,7 @@ export class RoadView {
           const lx = X0 + CELL / 2 + DIRS[d][0] * (CELL / 2 - 0.6), lz = Z0 + CELL / 2 + DIRS[d][1] * (CELL / 2 - 0.6);
           const ang = Math.atan2(-DIRS[d][1], -DIRS[d][0]);
           m4.makeRotationY(-ang).setPosition(lx, t.heightAt(lx, lz), lz);
-          this.lamps.setMatrixAt(lampN++, m4); break;
+          this.pools.setMatrixAt(lampN, m4); this.lamps.setMatrixAt(lampN++, m4); break;
         }
       }
     }
@@ -290,6 +296,7 @@ export class RoadView {
     this.mesh.geometry.dispose(); this.mesh.geometry = g;
     this.bridges.geometry.dispose(); this.bridges.geometry = bg.build();
     this.lamps.count = lampN; this.lamps.instanceMatrix.needsUpdate = true;
+    this.pools.count = lampN; this.pools.instanceMatrix.needsUpdate = true;
   }
   /** concrete portal frame where a tunnel enters the hill; d = direction of the open side */
   private portal(g: Geo, x: number, z: number, d: number, h: number) {
