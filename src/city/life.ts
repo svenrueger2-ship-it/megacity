@@ -21,6 +21,8 @@ export interface Ped {
   timer: number; scale: number; fade: number; ttl: number; alive: boolean; ph: number;
   dog?: { x: number; y: number; z: number; yaw: number; col: number };
   bubble?: number;                         // icon above the head while chatting
+  /** stepping out of / into a front door (people come from and go into buildings instead of popping up) */
+  door?: [number, number]; doorIn?: boolean;
 }
 /** a person standing still (audience, drivers, paramedics …) */
 export interface Stander { x: number; y: number; z: number; yaw: number; shirt: number; scale: number; bob?: number }
@@ -46,6 +48,7 @@ export const LIFE_CAP: Record<string, [number, number]> = { niedrig: [110, 45], 
 
 export class CityLife {
   peds: Ped[] = [];
+  private carAcc = 0; private pedAcc = 0;
   scenes: Scene[] = [];
   news: LifeNews[] = [];
   /** ambient cars currently driving */
@@ -114,7 +117,8 @@ export class CityLife {
     const pdens = Math.min(1.8, 0.12 + pop / 9000) * this.hourPeds(c.tod) * Math.max(0.35, outdoor) * dm;
     const wantP = pop < 30 ? 0 : Math.min(Math.round(capP * Math.min(1.6, dm)), Math.round(this.walk.length * pdens * 0.9));
     let alive = 0; for (const p of this.peds) if (p.fade >= 0) alive++;
-    for (let k = 0; k < 6 && alive < wantP && this.walk.length; k++) { this.spawnPed(); alive++; }
+    this.pedAcc += dt;
+    for (let k = 0; k < 2 && alive < wantP && this.walk.length && this.pedAcc > 0.12; k++) { this.spawnPed(); alive++; this.pedAcc = 0; }
     if (alive > wantP + 8) { for (const p of this.peds) if (p.fade >= 0 && p.state === 0 && this.rng.chance(0.03)) p.fade = -1; }
     this.updatePeds(pdt, dt);
     // --- ambient cars
@@ -122,10 +126,12 @@ export class CityLife {
     const wantC = pop < 30 ? 0 : Math.min(Math.round(capC * Math.min(1.5, dm)), Math.round(this.drive.length * cdens));
     this.cars = this.cars.filter((car) => car.alive);
     for (const car of this.cars) {
-      if (car.scale < 1 && car.park === 0) car.scale = Math.min(1, car.scale + dt * 2.5);
+      if (car.scale < 1 && car.park === 0 && !car.hold && !car.from) car.scale = Math.min(1, car.scale + dt * 2.5);
       if (!this.inView(car.x, car.z, 1.45) && car.park === 0) car.alive = false; // left the view: gone
     }
-    for (let k = 0; k < 2 && this.cars.length < wantC && this.drive.length > 4; k++) this.spawnCar();
+    // one car at a time pulls out of a drive-way (no sudden crowd)
+    this.carAcc += dt;
+    if (this.carAcc > 0.45 && this.cars.length < wantC && this.drive.length > 4) { this.carAcc = 0; this.spawnCar(); }
     this.traffic.maxCars = 350 + this.cars.length;
     // --- scenes
     this.updateScenes(gdt, dt);
@@ -155,12 +161,44 @@ export class CityLife {
       shirt: r.pick(SHIRTS), kind, state: 0, timer: 0, scale: 0, fade: 1, ttl: 40 + r.next() * 90, alive: true, ph: r.next() * 10,
     };
     p.speed = kind === 1 ? 3.6 + r.next() * 1.4 : kind === 2 ? 1.6 + r.next() * 1.2 : kind === 4 ? 0.95 + r.next() * 0.4 : 1.25 + r.next() * 0.55;
-    p.off = this.sideOff(cell, r.chance(0.5) ? 1 : -1);
+    const d = this.doorNear(cell);
+    if (!d) return;                                   // nobody appears out of thin air: only from a house door
     p.next = this.nextCell(p);
     if (p.next < 0) return;
+    { // sidewalk on the side of the door
+      const cx = ((cell % N) + 0.5) * CELL, cz = (((cell / N) | 0) + 0.5) * CELL;
+      const dx = ((p.next % N) + 0.5) * CELL - cx, dz = (((p.next / N) | 0) + 0.5) * CELL - cz;
+      const sd = -dz * (d.door[0] - cx) + dx * (d.door[1] - cz);
+      p.off = this.sideOff(cell, sd >= 0 ? 1 : -1);
+    }
     if (kind === 3) p.dog = { x: 0, y: 0, z: 0, yaw: 0, col: r.pick(DOGS) };
+    p.scale = 1; p.fade = 0; p.t = 0.5;
     this.place(p, true);
+    const spot: [number, number] = [p.x, p.z];
+    p.x = d.door[0]; p.z = d.door[1]; p.door = spot; p.doorIn = false;
+    if (p.dog) { p.dog.x = p.x; p.dog.z = p.z; }
     this.peds.push(p);
+  }
+  /** drive-way of a building next to a road cell */
+  private carDoor(cell: number): [number, number] | null {
+    const c = this.c, x = cell % N, z = (cell / N) | 0;
+    for (let d = 0; d < 4; d++) {
+      const j = (z + DIRS[d][1]) * N + x + DIRS[d][0], bid = c.bld[j];
+      if (bid >= 0 && !c.road[j]) { const b = c.buildings[bid]; if (b && !b.abandoned) return this.traffic.doorOf(b, cell, 2.2); }
+    }
+    return null;
+  }
+  /** a front door next to a sidewalk cell: building on one of the four sides, and on which side of the walk it is */
+  private doorNear(cell: number): { door: [number, number]; side: number } | null {
+    const c = this.c, x = cell % N, z = (cell / N) | 0, list: number[] = [];
+    for (let d = 0; d < 4; d++) { const j = (z + DIRS[d][1]) * N + x + DIRS[d][0], bid = c.bld[j]; if (bid >= 0 && !c.road[j]) list.push(bid); }
+    if (!list.length) return null;
+    const b = c.buildings[this.rng.pick(list)]; if (!b || b.abandoned) return null;
+    const door = this.traffic.doorOf(b, cell, 0.9);
+    // which sidewalk: positive offset is to the left of the walking direction – pick it later from the door position
+    const cx = (x + 0.5) * CELL, cz = (z + 0.5) * CELL;
+    void cx; void cz;
+    return { door, side: 1 };
   }
   private walkable(i: number) { const rt = this.c.road[i]; return rt > 0 && ROADS[rt]?.walk && rt !== 9; }
   private nextCell(p: Ped): number {
@@ -191,11 +229,20 @@ export class CityLife {
     const r = this.rng;
     for (const p of this.peds) {
       if (!p.alive) continue;
-      // fade in / out
-      if (p.fade > 0) { p.scale = Math.min(1, p.scale + real * 2); if (p.scale >= 1) p.fade = 0; }
-      else if (p.fade < 0) { p.scale -= real * 2; if (p.scale <= 0) { p.alive = false; continue; } }
+      // through a front door: out onto the sidewalk, or home again
+      if (p.door) {
+        const [tx, tz] = p.door, dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz), st = Math.max(0.9, p.speed * 0.8) * dt;
+        if (l > 0.05) p.yaw = Math.atan2(dx, dz);
+        if (l <= st) { p.x = tx; p.z = tz; p.door = undefined; if (p.doorIn) { p.alive = false; continue; } }
+        else { p.x += dx / l * st; p.z += dz / l * st; }
+        const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
+        p.y = (this.c.road[cz * N + cx] && this.c.t.isWater(cx, cz) ? this.c.roadDeck(cx, cz) : this.c.t.heightAt(p.x, p.z)) + 0.15;
+        if (p.dog) this.dogFollow(p, dt, false);
+        continue;
+      }
       p.ttl -= dt;
-      if ((p.ttl < 0 || !this.inView(p.x, p.z, 1.3)) && p.fade === 0) p.fade = -1;
+      if (!this.inView(p.x, p.z, 1.35)) { p.alive = false; continue; }   // far outside the picture: nobody sees it go
+      if (p.ttl < 0 && p.fade === 0) p.fade = -1;                         // time to go home: next door on the way
       if (!this.walkable(p.cell)) { p.alive = false; continue; }
       if (p.state !== 0) {
         p.timer -= dt;
@@ -205,15 +252,17 @@ export class CityLife {
         continue;
       }
       p.t += p.speed * dt / CELL;
-      while (p.t >= 1) {
+      while (p.t >= 1 && !p.door) {
         p.t -= 1; p.prev = p.cell; p.cell = p.next;
-        const n = this.nextCell(p); if (n < 0) { p.fade = -1; break; }
+        if (p.fade < 0) { const d = this.doorNear(p.cell); if (d && p.state === 0) { p.door = d.door; p.doorIn = true; p.bubble = 0; break; } }
+        const n = this.nextCell(p); if (n < 0) { p.fade = -1; p.ttl = -1; p.next = p.prev; break; }
         p.next = n;
         // side changes at crossings now and then (the sidewalk on the other side)
         if (this.c.road[p.cell] !== this.c.road[p.prev] || r.chance(0.08)) p.off = this.sideOff(p.cell, r.chance(0.5) ? 1 : -1) || p.off;
         // window shopping in front of shops / restaurants
         if (p.kind !== 1 && r.chance(this.nearShop(p.cell) ? 0.16 : 0.03)) { p.state = 1; p.timer = 2 + r.next() * 5; p.yaw += p.off > 0 ? -Math.PI / 2 : Math.PI / 2; }
       }
+      if (p.door) continue;
       this.place(p);
       if (p.dog) this.dogFollow(p, dt, false);
     }
@@ -265,15 +314,17 @@ export class CityLife {
   }
   private spawnCar(model = -1, color = -1, from = -1, to = -1, maxSpeed = 0): Car | null {
     const r = this.rng;
-    const a = from >= 0 ? from : r.pick(this.drive);
+    // start in a drive-way next to the road and (if there is one) end in one
+    let a = from, fromDoor: [number, number] | undefined;
+    for (let k = 0; k < 8 && !fromDoor; k++) { const cand = from >= 0 ? from : r.pick(this.drive); const d = this.carDoor(cand); if (d) { a = cand; fromDoor = d; } else if (from >= 0) break; }
+    if (a < 0 || (!fromDoor && this.inView(((a % N) + 0.5) * CELL, (((a / N) | 0) + 0.5) * CELL, 1.0))) return null;
     let b = to;
     if (b < 0) for (let k = 0; k < 6; k++) { const cand = r.pick(this.drive); const d = Math.abs(cand % N - a % N) + Math.abs(((cand / N) | 0) - ((a / N) | 0)); if (d >= 6) { b = cand; break; } }
     if (b < 0 || a === b) return null;
     if (this.traffic.occ[a] >= (ROADS[this.c.road[a]]?.capacity || 1)) return null;
     const path = this.traffic.findPath(a, b, false, 5000); if (!path || path.length < 3) return null;
     const m = model >= 0 ? model : this.carModel();
-    const car = this.traffic.startCar(path, { cid: -2, model: m, color: color >= 0 ? color : m === 6 ? 0xffffff : r.pick(CAR_COLS), dest: -1 });
-    car.scale = 0.02; car.t = r.next() * 0.4;
+    const car = this.traffic.startCar(path, { cid: -2, model: m, color: color >= 0 ? color : m === 6 ? 0xffffff : r.pick(CAR_COLS), dest: -1, from: fromDoor, to: this.carDoor(b) ?? undefined });
     if (maxSpeed) car.maxSpeed = maxSpeed;
     if (model < 0) this.cars.push(car);
     return car;
@@ -391,7 +442,7 @@ export class CityLife {
   private garbage() {
     if (this.special.some((v) => v.model === M_GARBAGE && v.alive) || this.drive.length < 10) return;
     const car = this.spawnCar(M_GARBAGE, 0xffffff, -1, -1, 0.32);
-    if (car) { car.scale = 0.02; this.special.push(car); }
+    if (car) this.special.push(car);
   }
   private accident() {
     const c = this.c, r = this.rng;
@@ -416,7 +467,7 @@ export class CityLife {
     const pol = this.nearestSvc(['police'], v.x, v.z);
     if (pol) {
       const a = this.traffic.accessRoadOf(pol), path = a >= 0 ? this.traffic.findPath(a, v.path[Math.max(0, v.k - 1)]) : null;
-      if (path && path.length >= 2) { s.car = this.traffic.startCar(path, { cid: -3, model: M_POLICE, color: 0xffffff, dest: -1 }); s.car.maxSpeed = 1.25; s.car.prio = true; s.home = pol.id; this.special.push(s.car); }
+      if (path && path.length >= 2) { s.car = this.traffic.startCar(path, { cid: -3, model: M_POLICE, color: 0xffffff, dest: -1, from: this.traffic.doorOf(pol, path[0], 3) }); s.car.maxSpeed = 1.25; s.car.prio = true; s.home = pol.id; this.special.push(s.car); }
     }
     s.dur = s.car ? 999 : 35;
     this.news1(s.car ? 'Blechschaden! Zwei Autos sind aufeinander gefahren – die Polizei ist unterwegs' : 'Blechschaden! Ohne Polizeiwache in der Nähe regeln die Fahrer den Unfall selbst', v.x, v.z, 'warn');
@@ -430,7 +481,7 @@ export class CityLife {
     const path = this.traffic.findPath(a, t); if (!path || path.length < 3) return;
     const x = ((t % N) + 0.5) * CELL, z = (((t / N) | 0) + 0.5) * CELL;
     const s = this.newScene('ambulance', x, z, t, 999);
-    s.car = this.traffic.startCar(path, { cid: -3, model: M_AMBULANCE, color: 0xffffff, dest: -1 }); s.car.maxSpeed = 1.3; s.car.prio = true; s.home = hos.id; this.special.push(s.car);
+    s.car = this.traffic.startCar(path, { cid: -3, model: M_AMBULANCE, color: 0xffffff, dest: -1, from: this.traffic.doorOf(hos, path[0], 3) }); s.car.maxSpeed = 1.3; s.car.prio = true; s.home = hos.id; this.special.push(s.car);
     s.smoke = undefined; this.lastBig = this.time;
     this.news1(`Rettungseinsatz: Ein Krankenwagen fährt mit Blaulicht vom ${hos.svc === 'hospital' ? 'Krankenhaus' : 'Ärztehaus'} los`, x, z, 'info');
     void r;
@@ -445,7 +496,7 @@ export class CityLife {
     s.smoke = { x: bx, y: this.c.t.cellAvg(b.x, b.z) + 4 + b.level * 5, z: bz };
     if (st) {
       const a = this.traffic.accessRoadOf(st), path = a >= 0 && a !== t ? this.traffic.findPath(a, t) : null;
-      if (path && path.length >= 2) { s.car = this.traffic.startCar(path, { cid: -3, model: M_FIRE, color: 0xffffff, dest: -1 }); s.car.maxSpeed = 1.2; s.car.prio = true; s.home = st.id; this.special.push(s.car); }
+      if (path && path.length >= 2) { s.car = this.traffic.startCar(path, { cid: -3, model: M_FIRE, color: 0xffffff, dest: -1, from: this.traffic.doorOf(st, path[0], 3) }); s.car.maxSpeed = 1.2; s.car.prio = true; s.home = st.id; this.special.push(s.car); }
       else s.dur = 30;
     }
     this.lastBig = this.time;
@@ -492,7 +543,7 @@ export class CityLife {
     }
     if (this.scenes.some((s) => s.dur < 0)) this.scenes = this.scenes.filter((s) => s.dur >= 0);
     // special vehicles: grow in, garbage truck crawls, drop the dead ones
-    for (const v of this.special) if (v.scale < 1 && v.park === 0) v.scale = Math.min(1, v.scale + dt * 2.5);
+    for (const v of this.special) if (v.scale < 1 && v.park === 0 && !v.hold && !v.from) v.scale = Math.min(1, v.scale + dt * 2.5);
     if (this.special.some((v) => !v.alive)) this.special = this.special.filter((v) => v.alive);
   }
   /** police / ambulance / fire brigade: drive there, work on site, drive home */
@@ -520,7 +571,7 @@ export class CityLife {
       const cell = Math.floor(v.z / CELL) * N + Math.floor(v.x / CELL);
       if (v.lights === 'blue' && home) {
         const a = this.traffic.accessRoadOf(home), path = a >= 0 && this.c.isCarRoad(cell % N, (cell / N) | 0) ? this.traffic.findPath(cell, a) : null;
-        if (path && path.length >= 2) { const back = this.traffic.startCar(path, { cid: -3, model: v.model, color: 0xffffff, dest: -1 }); back.maxSpeed = 1; this.special.push(back); }
+        if (path && path.length >= 2) { const back = this.traffic.startCar(path, { cid: -3, model: v.model, color: 0xffffff, dest: -1, to: this.traffic.doorOf(home, a, 3) }); back.maxSpeed = 1; this.special.push(back); }
       } else if (v.lights === 'hazard' && this.c.isCarRoad(cell % N, (cell / N) | 0)) {
         const car = this.spawnCar(v.model, v.color, cell); if (car) car.scale = 1;
       }

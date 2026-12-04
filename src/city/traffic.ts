@@ -15,6 +15,10 @@ export interface Car {
   prio?: boolean;
   /** waits invisibly at its start until there is room to pull out */
   hold?: boolean;
+  /** drive-way / garage inside the start and the destination building: cars come out of and drive into buildings */
+  from?: [number, number]; to?: [number, number];
+  /** progress of pulling out (0..1) and of driving in after parking (0..1) */
+  out?: number; into?: number; curb?: [number, number];
 }
 
 class Heap {
@@ -89,6 +93,14 @@ export class Traffic {
   speedFactor = 1;
   /** buses and trams registered by the transit system (positions of the last frame) */
   extern: RoadBody[] = [];
+  /** drive-ways in use right now (one car at a time comes out or goes in) */
+  private doorBusy = new Map<string, Car>();
+  private dkey(p: [number, number]) { return Math.round(p[0] / 3) + ',' + Math.round(p[1] / 3); }
+  private takeDoor(p: [number, number], car: Car): boolean {
+    const k = this.dkey(p), o = this.doorBusy.get(k);
+    if (o && o !== car && o.alive && ((o.out !== undefined && o.out < 1) || o.into !== undefined)) return false;
+    this.doorBusy.set(k, car); return true;
+  }
   private bodies: RoadBody[] = [];
   private grid = new Map<number, RoadBody[]>();
   private carBody = new Map<Car, RoadBody>();
@@ -150,13 +162,13 @@ export class Traffic {
     let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(b);
   }
   /** no other vehicle in the lane around a car's spot (to pull out without driving into somebody) */
-  private roomAt(car: Car): boolean {
-    const bx = Math.floor(car.x / BUCKET), bz = Math.floor(car.z / BUCKET), hx = Math.sin(car.yaw), hz = Math.cos(car.yaw);
+  private roomAt(car: Car, px = car.x, pz = car.z, pyaw = car.yaw): boolean {
+    const bx = Math.floor(px / BUCKET), bz = Math.floor(pz / BUCKET), hx = Math.sin(pyaw), hz = Math.cos(pyaw);
     for (let ix = bx - 1; ix <= bx + 1; ix++) for (let iz = bz - 1; iz <= bz + 1; iz++) {
       const a = this.grid.get(ix * BN + iz); if (!a) continue;
       for (const o of a) {
         if (o.ref === car) continue;
-        const dx = o.x - car.x, dz = o.z - car.z, lat = Math.abs(dx * hz - dz * hx), f = Math.abs(dx * hx + dz * hz);
+        const dx = o.x - px, dz = o.z - pz, lat = Math.abs(dx * hz - dz * hx), f = Math.abs(dx * hx + dz * hz);
         if ((lat < 2.6 && f < (carLength(car) + o.len) / 2 + 1.5) || Math.hypot(dx, dz) < (carLength(car) + o.len) / 2 + 0.5) return false;
       }
     }
@@ -284,18 +296,27 @@ export class Traffic {
     if (ra === rb) return;
     const p = this.findPath(ra, rb);
     if (!p || p.length < 2) { this.failed++; return; }
-    this.startCar(p, { cid: -1, model: 7, color: rng.pick([0xf1f5f9, 0xffd166, 0xe63946, 0x2a9d8f]), dest: b.id, kind });
+    this.startCar(p, { cid: -1, model: 7, color: rng.pick([0xf1f5f9, 0xffd166, 0xe63946, 0x2a9d8f]), dest: b.id, kind, from: this.doorOf(a, ra, 2.6), to: this.doorOf(b, rb, 2.6) });
   }
 
   /** a car starts driving along a path (citizen cars: model 0..6, truck: model 7) */
-  startCar(p: Int32Array, o: { cid: number; model: number; color: number; dest: number; kind?: number }) {
+  /** a point just inside building b on the side that faces road cell `road` (drive-way / front door) */
+  doorOf(b: Building, road: number, inset = 1.8): [number, number] {
+    const rx = (road % N) + 0.5, rz = ((road / N) | 0) + 0.5;
+    const ex = Math.min(b.x + b.w, Math.max(b.x, rx)), ez = Math.min(b.z + b.d, Math.max(b.z, rz));
+    const nx = rx < b.x ? 1 : rx > b.x + b.w ? -1 : 0, nz = nx ? 0 : rz < b.z ? 1 : rz > b.z + b.d ? -1 : 0;
+    const ins = Math.min(inset, (nx ? b.w : b.d) * CELL * 0.45);
+    return [ex * CELL + nx * ins, ez * CELL + nz * ins];
+  }
+  startCar(p: Int32Array, o: { cid: number; model: number; color: number; dest: number; kind?: number; from?: [number, number]; to?: [number, number] }) {
     const kind = o.kind ?? 0;
     const car: Car = { path: p, k: 0, t: 0, speed: 0, maxSpeed: kind === 1 ? 0.75 : 0.85 + this.c.rng.next() * 0.3, kind, color: o.color,
-      x: 0, y: 0, z: 0, yaw: 0, wait: 0, dest: o.dest, alive: true, cid: o.cid, model: o.model, park: 0, lane: 0, scale: 1 };
+      x: 0, y: 0, z: 0, yaw: 0, wait: 0, dest: o.dest, alive: true, cid: o.cid, model: o.model, park: 0, lane: 0, scale: 1, from: o.from, to: o.to };
     this.occ[p[0]]++;
     this.cars.push(car);
     this.place(car);
-    if (!this.roomAt(car)) { car.hold = true; car.scale = 0; } else this.addBody(car);
+    if (o.from) { car.hold = true; car.scale = 0; car.out = 0; }            // waits in the garage until the street is free
+    else if (!this.roomAt(car)) { car.hold = true; car.scale = 0; } else this.addBody(car);
     return car;
   }
 
@@ -371,16 +392,52 @@ export class Traffic {
     for (const car of this.cars) {
       const p = car.path;
       const cur = p[car.k];
-      if (car.park > 0) { // parking at the curb, then the driver goes inside
-        car.park += dt; car.lane = Math.min(1.7, car.lane + dt * 1.2); car.speed = Math.max(0, car.speed - dt * 6);
+      if (car.park > 0) { // pull over to the curb, then turn into the drive-way / garage of the destination
+        car.park += dt;
+        if (car.to && car.into !== undefined) {
+          const [ax, az] = car.curb!, [bx, bz] = car.to, d = Math.hypot(bx - ax, bz - az) || 1;
+          car.into = Math.min(1, car.into + dt * 3.2 / d);
+          const e = car.into * car.into * (3 - 2 * car.into);
+          car.x = ax + (bx - ax) * e; car.z = az + (bz - az) * e;
+          const want = Math.atan2(bx - ax, bz - az); let dy = want - car.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; car.yaw += dy * Math.min(1, dt * 4);
+          car.y = this.c.t.heightAt(car.x, car.z) + 0.12;
+          if (car.into >= 1) { car.alive = false; this.onArrive?.(car); }
+          continue;
+        }
+        car.lane = Math.min(1.7, car.lane + dt * 1.2); car.speed = Math.max(0, car.speed - dt * 6);
         car.t = Math.min(0.92, car.t + car.speed * dt / CELL);
-        if (car.park > 3) car.scale = Math.max(0, 1 - (car.park - 3) * 2.5);
-        if (car.park > 3.4) { car.alive = false; this.onArrive?.(car); continue; }
-        this.place(car); continue;
+        this.place(car);
+        if (car.to && car.park > 1.4 && car.speed < 1 && this.takeDoor(car.to, car)) { car.into = 0; car.curb = [car.x, car.z]; continue; }
+        if (car.to && car.park > 12) { car.alive = false; this.onArrive?.(car); continue; } // never waits forever
+        if (!car.to) {
+          if (car.park > 3) car.scale = Math.max(0, 1 - (car.park - 3) * 2.5);
+          if (car.park > 3.4) { car.alive = false; this.onArrive?.(car); continue; }
+        }
+        continue;
       }
       if (car.hold) {
-        if (this.roomAt(car)) { car.hold = false; car.scale = 1; this.addBody(car); }
+        if (this.roomAt(car) && (!car.from || this.takeDoor(car.from, car))) { car.hold = false; car.scale = 1; this.addBody(car); }
         else { car.wait += dt; if (car.wait > 30) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } continue; }
+      }
+      if (car.out !== undefined && car.out < 1 && car.from) { // pulling out of the drive-way into the lane
+        const sx = car.x, sz = car.z, sy = car.yaw;
+        if (car.out === 0) { this.place(car); car.curb = [car.x, car.z]; car.x = sx; car.z = sz; car.yaw = sy; }
+        const [ax, az] = car.from, [bx, bz] = car.curb!, d = Math.hypot(bx - ax, bz - az) || 1;
+        // the spot in the lane must stay free; otherwise wait in the drive-way
+        const pk = this.place(car), lyaw = car.yaw; void pk;
+        if (car.out < 0.35 || this.roomAt(car, bx, bz, lyaw)) car.out = Math.min(1, car.out + dt * 3.2 / d);
+        const e = car.out * car.out * (3 - 2 * car.out);
+        car.x = ax + (bx - ax) * e; car.z = az + (bz - az) * e;
+        const pathYaw = (this.place(car), car.yaw);
+        const toward = Math.atan2(bx - ax, bz - az);
+        let dy = pathYaw - toward; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+        const w = Math.max(0, (car.out - 0.45) / 0.55);
+        car.x = ax + (bx - ax) * e; car.z = az + (bz - az) * e; car.yaw = toward + dy * w;
+        car.y = this.c.t.heightAt(car.x, car.z) + 0.12;
+        void sx; void sz; void sy;
+        const cb = this.carBody.get(car); if (cb) { cb.x = car.x; cb.z = car.z; cb.yaw = car.yaw; }
+        if (car.out >= 1) { car.out = undefined; car.speed = 3; this.place(car); }
+        continue;
       }
       const r = ROADS[c.road[cur]];
       if (!r || !r.cars) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); continue; } // road was demolished
@@ -442,7 +499,8 @@ export class Traffic {
       this.cars = this.cars.filter((x) => x.alive);
     }
     // flow statistic (smoothed)
-    if (moving > 0) { this.flowSum = this.flowSum * 0.98 + (flow / moving) * 0.02 * 100; }
+    // a handful of cars pulling out or turning in is no traffic jam: with few cars the value leans towards free flow
+    if (moving > 0) { const n = Math.max(8, moving); this.flowSum = this.flowSum * 0.98 + ((flow + (n - moving)) / n) * 0.02 * 100; }
     else this.flowSum = this.flowSum * 0.98 + 100 * 0.02;
     c.st.trafficFlow = Math.round(this.flowSum || 100);
     c.st.cars = this.cars.length;

@@ -26,7 +26,11 @@ export interface Citizen {
   arriveAt: number;                     // off-screen trips (no car, far away)
   log: string[];
 }
-export interface Walker { cid: number; path: Int32Array; k: number; t: number; x: number; y: number; z: number; yaw: number; speed: number; side: number; alive: boolean; bike?: boolean }
+export interface Walker {
+  cid: number; path: Int32Array; k: number; t: number; x: number; y: number; z: number; yaw: number; speed: number; side: number; alive: boolean; bike?: boolean;
+  /** front doors of the start and destination building; phase 0 = stepping out, 1 = on the way, 2 = going in */
+  pre?: [number, number]; post?: [number, number]; ph?: number; from?: [number, number];
+}
 
 const SHIRTS = [0xe63946, 0x1d7cd6, 0x2a9d47, 0xf4a261, 0x8e44ad, 0xffd166, 0x06d6a0, 0xef476f, 0x118ab2, 0xf8fafc, 0x334155, 0xff8fab];
 const CAR_COLS = [0xe9ecef, 0x1f2937, 0xb91c1c, 0x1d4ed8, 0x9ca3af, 0x065f46, 0xf59e0b, 0x6b21a8, 0xf8fafc, 0x374151, 0x0ea5e9, 0x7c2d12];
@@ -180,10 +184,16 @@ export class Citizens {
     if (!path) { ci.at = goal; ci.dest = dest.id; return; }
     ci.goal = goal; ci.at = 'travel'; ci.dest = dest.id;
     if (drive && this.traffic.cars.length < this.traffic.maxCars) {
-      this.traffic.startCar(path, { cid: ci.id, model: ci.car, color: ci.color, dest: dest.id });
+      this.traffic.startCar(path, { cid: ci.id, model: ci.car, color: ci.color, dest: dest.id, from: this.traffic.doorOf(from, a), to: this.traffic.doorOf(dest, b) });
       ci.agent = 'car'; this.note(ci, `fährt ${label[goal]}`);
     } else if (!drive && this.walkers.length < this.maxWalkers) {
-      this.walkers.push({ cid: ci.id, path, k: 0, t: 0, x: 0, y: 0, z: 0, yaw: 0, speed: bike ? 6 + this.rng.next() * 2 : 2.2 + this.rng.next() * 0.8, side: this.rng.chance(0.5) ? 1 : -1, alive: true, bike });
+      // step out of the front door onto the sidewalk on the building's side, and in at the destination
+      const pre = this.traffic.doorOf(from, a, 0.9), post = this.traffic.doorOf(dest, b, 0.9);
+      const ax = ((a % N) + 0.5) * CELL, az = (((a / N) | 0) + 0.5) * CELL, n1 = path[Math.min(1, path.length - 1)];
+      const ddx = ((n1 % N) + 0.5) * CELL - ax, ddz = (((n1 / N) | 0) + 0.5) * CELL - az;
+      const sd = -ddz * (pre[0] - ax) + ddx * (pre[1] - az);
+      const side = Math.abs(sd) > 0.01 ? Math.sign(sd) : this.rng.chance(0.5) ? 1 : -1;
+      this.walkers.push({ cid: ci.id, path, k: 0, t: 0, x: pre[0], y: 0, z: pre[1], yaw: 0, speed: bike ? 6 + this.rng.next() * 2 : 2.2 + this.rng.next() * 0.8, side, alive: true, bike, pre, post, ph: 0 });
       ci.agent = 'walk'; this.note(ci, bike ? `radelt ${label[goal]}` : `läuft ${label[goal]}`);
     } else { // no free agent slot: arrives "off-screen"
       ci.at = goal; this.note(ci, `ist ${label[goal]} unterwegs`);
@@ -214,13 +224,40 @@ export class Citizens {
     this.updateWalkers(dt);
   }
 
+  /** where a walker joins the sidewalk at the start of the path */
+  private walkerSpot(w: Walker): [number, number] {
+    const i0 = w.path[0], i1 = w.path[Math.min(1, w.path.length - 1)];
+    const x0 = ((i0 % N) + 0.5) * CELL, z0 = (((i0 / N) | 0) + 0.5) * CELL, x1 = ((i1 % N) + 0.5) * CELL, z1 = (((i1 / N) | 0) + 0.5) * CELL;
+    let dx = x1 - x0, dz = z1 - z0; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    const rt = this.c.road[i0];
+    const off = (rt === 4 ? 0.55 : rt === 6 ? (w.bike ? 0.9 : 1.5) : rt === 7 ? 2.6 : w.bike ? 2.5 : 3.25) * w.side;
+    return [x0 - dz * off, z0 + dx * off];
+  }
   private updateWalkers(dt: number) {
     const t = this.c.t;
     for (const w of this.walkers) {
       if (!w.alive) continue;
+      // through the door: out to the sidewalk / in from it (the building hides the rest)
+      if (w.ph === 0 || w.ph === 2) {
+        const tgt = w.ph === 0 ? this.walkerSpot(w) : w.post!;
+        const dx = tgt[0] - w.x, dz = tgt[1] - w.z, l = Math.hypot(dx, dz), st = w.speed * (w.bike ? 0.45 : 0.8) * dt;
+        if (l > 0.05) w.yaw = Math.atan2(dx, dz);
+        if (l <= st) {
+          w.x = tgt[0]; w.z = tgt[1];
+          if (w.ph === 0) w.ph = 1; else { w.alive = false; this.arrived(w.cid, this.list.get(w.cid)?.dest ?? -1); continue; }
+        } else { w.x += dx / l * st; w.z += dz / l * st; }
+        w.y = t.heightAt(w.x, w.z) + 0.15;
+        continue;
+      }
       w.t += w.speed * dt / CELL;
-      while (w.t >= 1) { w.t -= 1; w.k++; if (w.k >= w.path.length - 1) { w.alive = false; this.arrived(w.cid, this.list.get(w.cid)?.dest ?? -1); break; } }
-      if (!w.alive) continue;
+      while (w.t >= 1) {
+        w.t -= 1; w.k++;
+        if (w.k >= w.path.length - 1) {
+          if (w.post) { w.ph = 2; w.k = w.path.length - 2; w.t = 1; break; }
+          w.alive = false; this.arrived(w.cid, this.list.get(w.cid)?.dest ?? -1); break;
+        }
+      }
+      if (!w.alive || w.ph === 2) continue;
       const i0 = w.path[w.k], i1 = w.path[Math.min(w.k + 1, w.path.length - 1)];
       const x0 = ((i0 % N) + 0.5) * CELL, z0 = (((i0 / N) | 0) + 0.5) * CELL, x1 = ((i1 % N) + 0.5) * CELL, z1 = (((i1 / N) | 0) + 0.5) * CELL;
       let dx = x1 - x0, dz = z1 - z0; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;

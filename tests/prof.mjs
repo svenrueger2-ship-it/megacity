@@ -5,7 +5,7 @@ const srv = createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/ht
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const p = await b.newPage({ viewport: { width: 915, height: 412 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 await p.goto('http://localhost:8133/');
-await p.waitForFunction(() => window.__mc?.game?.c?.st?.pop > 1500, null, { timeout: 120000 });
+await p.waitForFunction(() => window.__mc?.game?.c?.st?.pop > 600, null, { timeout: 300000 });
 await p.waitForTimeout(8000);
 if (process.env.BRK) { console.log(JSON.stringify(await p.evaluate(new Function(readFileSync('/tmp/brk.js','utf8'))))); process.exit(0); }
 const r = await p.evaluate(async () => {

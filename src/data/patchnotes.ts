@@ -4,6 +4,18 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.7.3', date: '04.12.2026', title: 'Raus aus dem Haus, rein ins Haus',
+    items: [
+      'Autos tauchen nicht mehr einfach auf der Straße auf: Sie fahren aus der Einfahrt bzw. Garage des Gebäudes heraus und warten drinnen, bis auf der Straße Platz ist',
+      'Am Ziel parken Autos am Straßenrand und biegen dann in die Einfahrt des Gebäudes ein – statt zu schrumpfen und zu verschwinden',
+      'Lkw, Polizei, Rettungswagen und Feuerwehr starten aus ihrem Betrieb bzw. ihrer Wache und fahren dorthin zurück',
+      'Fußgänger kommen aus Haustüren, gehen auf den Gehweg ihrer Straßenseite und verschwinden am Ziel durch die Tür – kein Ein- und Ausblenden mitten auf dem Gehweg mehr',
+      'Spaziergänger, Jogger, Kinder und Hundebesitzer gehen nach ihrem Spaziergang in ein Haus, statt sich aufzulösen',
+      'Es fährt immer nur ein Auto gleichzeitig durch dieselbe Einfahrt',
+      'Neue Autos und Fußgänger erscheinen nach und nach statt alle auf einmal',
+    ],
+  },
+  {
     version: '0.7.2', date: '04.12.2026', title: 'Keine Karambolagen mehr',
     items: [
       'Keine Karambolagen mehr an Kreuzungen: Fahrzeuge fahren nur noch in eine Kreuzung ein, wenn dort kein querender oder abbiegender Verkehr ist – gleichzeitig dürfen nur Autos aus derselben Richtung oder geradeaus aus der Gegenrichtung hinein',

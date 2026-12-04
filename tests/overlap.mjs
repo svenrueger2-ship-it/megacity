@@ -32,15 +32,15 @@ function obbHit(a, b) {
         }
       }
     }
-    const v = [...T.cars.filter((c) => c.park === 0 && c.scale > 0.9).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, l: c.kind === 1 || c.model === 7 ? 7.2 : 4.5, w: 2.1, v: +c.speed.toFixed(1), wt: +c.wait.toFixed(1), m: c.model, k: c.k, t: +c.t.toFixed(2) })), ...g.c.tr.vehicles.map((x) => ({ x: x.x, z: x.z, yaw: x.yaw, l: 11, w: 2.6, bus: 1, v: +x.v.toFixed(1), d: +x.dwell.toFixed(1) }))];
+    const v = [...T.cars.filter((c) => c.park === 0 && c.scale > 0.9).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, l: c.kind === 1 || c.model === 7 ? 7.2 : 4.5, w: 2.1, v: +c.speed.toFixed(1), wt: +c.wait.toFixed(1), m: c.model, k: c.k, t: +c.t.toFixed(2), o: c.out })), ...g.c.tr.vehicles.map((x) => ({ x: x.x, z: x.z, yaw: x.yaw, l: 11, w: 2.6, bus: 1, v: +x.v.toFixed(1), d: +x.dwell.toFixed(1) }))];
     let o = 0;
     for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) {
       const a = v[i], c = v[j];
-      if (obbHit(a, c)) { o++; if (window.__ex === undefined || window.__ex.length < 3) (window.__ex ||= []).push([a, c].map((q) => ({ ...q, x: Math.round(q.x), z: Math.round(q.z), yaw: +q.yaw.toFixed(2) }))); }
+      if (obbHit(a, c)) { window.__kinds ||= {}; const kk = (a.bus ? 'B' : a.o !== undefined ? 'O' : 'C') + (c.bus ? 'B' : c.o !== undefined ? 'O' : 'C'); window.__kinds[kk] = (window.__kinds[kk] || 0) + 1; o++; if (window.__ex === undefined || window.__ex.length < 3) (window.__ex ||= []).push([a, c].map((q) => ({ ...q, x: Math.round(q.x), z: Math.round(q.z), yaw: +q.yaw.toFixed(2) }))); }
     }
     worst = Math.max(worst, o); stuck = Math.max(stuck, T.cars.filter((c) => c.wait > 10).length); sum += o; n++; cars += v.length; flow += g.c.st.trafficFlow;
   }
-  return { nb: window.__nb, ex: undefined, stuck, avgOverlaps: +(sum / n).toFixed(2), worst, avgVehicles: Math.round(cars / n), flow: Math.round(flow / n) };
+  return { kinds: window.__kinds, nb: window.__nb, ex: undefined, stuck, avgOverlaps: +(sum / n).toFixed(2), worst, avgVehicles: Math.round(cars / n), flow: Math.round(flow / n) };
 });
 console.log(file, JSON.stringify(r));
 await b.close(); srv.close();
