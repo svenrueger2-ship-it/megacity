@@ -455,6 +455,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ac); outlin
   .wchip > div { display: flex; flex-direction: column; }
 }
 /* small phones: secondary buttons move into the menu (quick access grid) */
+@media (max-width: 1280px) {
+  .tright [data-p="simulate"], .tright [data-p="policies"], .tright [data-p="milestones"] { display: none; }
+  .mquick { display: grid; }
+}
 @media (max-width: 860px) {
   .tright [data-p="simulate"], .tright [data-p="policies"], .tright [data-p="milestones"] { display: none; }
   .mquick { display: grid; }
@@ -471,3 +475,11 @@ body.touch .panel .chip { min-height: 36px; padding: 6px 12px; }
 body.touch .panel input[type=range] { height: 28px; }
 body.touch .panel .btn { min-height: 42px; }
 body.touch .toggle input { width: 20px; height: 20px; }
+/* 0.7.0: mid-size windows (laptops, tablets) – the stats never overlap */
+@media (min-width: 901px) and (max-width: 1280px) {
+  .stat { flex: none; padding: 6px 7px; gap: 6px; }
+  .stat:nth-of-type(3) small, .wchip small { display: none; }
+  .demand { display: none; }
+}
+@media (min-width: 901px) and (max-width: 1000px) { .stat:nth-of-type(3) { display: none; } .date small { display: none; } }
+@media (min-width: 901px) and (max-width: 1180px) { .brand { display: none; } .supply { min-width: 64px; } .supply i { min-width: 32px; } }

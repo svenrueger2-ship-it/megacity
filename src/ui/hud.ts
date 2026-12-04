@@ -2,6 +2,7 @@
 // milestones, notices, menu), camera controls, photo mode, toasts.
 
 import { SIGNAL_MODES } from '../city/signals';
+import { DENS_NAMES } from '../city/life';
 import { Game, Tool, Selection } from '../game/game';
 import { icon } from './icons';
 import { ROADS, ZONE_NAMES, ZONE_COLORS, N, CELL, Zone } from '../config';
@@ -223,6 +224,7 @@ export class Hud {
     $('#s-money', this.root).classList.toggle('neg', !c.sandbox && c.money < 0);
     $('#aibtn', this.root).classList.toggle('on', c.ai.on);
     if (this.panel === 'ai') { const st = $('#ai-stat', this.root); if (st) st.textContent = this.aiStatus(); const w = $('#sig-w', this.root); if (w) w.textContent = this.sigWait(); const n = $('#sig-n', this.root); if (n) n.textContent = String(g.traffic.signals.list.length); }
+    if (this.panel === 'simulate' && g.life && g.life.news.length && g.life.news[0] !== this.lifeSeen) { this.lifeSeen = g.life.news[0]; const l = $('#life-log', this.root); if (l) l.innerHTML = this.lifeLog(); }
     if (this.panel === 'ai' && c.ai.log.length && c.ai.log[0].day !== this.aiSeen) { this.aiSeen = c.ai.log[0].day; const l = $('#ai-log', this.root); if (l) l.innerHTML = this.aiLog(); }
     const flow = st.incomeM - st.expenseM;
     $('#s-flow', this.root).textContent = `${flow >= 0 ? '+' : ''}${eur(flow)}/Monat`;
@@ -434,9 +436,21 @@ export class Hud {
       <p class="muted small">Die Stadt wird im Zeitraffer weitersimuliert – Wirtschaft, Wachstum, Wetter und Ereignisse laufen mit.</p>
       <div class="trow wrap">${chip('data-ff', 30, '1 Monat', false, 'update')}${chip('data-ff', 90, '3 Monate', false, 'update')}${chip('data-ff', 360, '1 Jahr', false, 'update')}</div>
       ${c.seasonLock < 0 ? `<div class="trow wrap" style="margin-top:6px">${seasons.map((n, k) => k === c.season ? '' : chip('data-ffs', k, 'Bis ' + n, false)).join('')}</div>` : '<p class="muted small">„Bis Jahreszeit“ geht nur mit automatischer Jahreszeit.</p>'}
-      <div id="sim-ff" class="${busy ? '' : 'muted'} small" style="margin-top:8px">${busy ? `Simuliere … noch ${this.ffLeft} Tage <button class="chip" data-ffstop="1">Stopp</button>` : ''}</div>`;
+      <div id="sim-ff" class="${busy ? '' : 'muted'} small" style="margin-top:8px">${busy ? `Simuliere … noch ${this.ffLeft} Tage <button class="chip" data-ffstop="1">Stopp</button>` : ''}</div>
+      <h3>${icon('people', 16)} Stadtleben</h3>
+      <p class="muted small">Rund um die Kamera sind Passanten, Jogger, Hundebesitzer, Kinder und mehr Autos unterwegs. Leute bleiben stehen und plaudern, Straßenmusiker spielen, und ab und zu passiert etwas: Unfälle mit Polizei, Rettungseinsätze, Kleinbrände mit Feuerwehr, Hochzeitskorsos, Eiswagen im Sommer, Schneeballschlachten im Winter.</p>
+      <div class="trow wrap">${DENS_NAMES.map((n, k) => chip('data-dens', k, 'Passanten: ' + n, c.life.dens === k)).join('')}</div>
+      <label class="toggle"><input type="checkbox" id="life-ev" ${c.life.events ? 'checked' : ''}> Zufällige Ereignisse (Unfälle, Einsätze, Feste)</label>
+      <label class="toggle"><input type="checkbox" id="life-news" ${c.life.news ? 'checked' : ''}> Meldung, wenn etwas passiert</label>
+      <h3>Was gerade passiert</h3><div id="life-log">${this.lifeLog()}</div>`;
+  }
+  lifeLog(): string {
+    const L = this.g.life, c = this.g.c;
+    if (!L || !L.news.length) return '<p class="muted small">Noch nichts Besonderes – schau dich in der Stadt um.</p>';
+    return `<ul class="ailog">${L.news.map((n, k) => `<li><small>${c.day === n.day ? '' : c.day - n.day === 1 ? 'gestern ' : `vor ${c.day - n.day} Tagen `}${String(Math.floor(n.tod)).padStart(2, '0')}:${String(Math.floor((n.tod % 1) * 60)).padStart(2, '0')}</small>${n.text} <button class="chip" data-lifego="${k}">Ansehen</button></li>`).join('')}</ul>`;
   }
   private aiSeen = -1;
+  private lifeSeen: unknown = null;
   private aiHtml(): string {
     const c = this.g.c, a = c.ai;
     const chip = (attr: string, v: string | number, label: string, on: boolean) => `<button class="chip ${on ? 'on' : ''}" ${attr}="${v}">${label}</button>`;
@@ -578,6 +592,10 @@ export class Hud {
       const ab = $<HTMLInputElement>('#ai-buy', el); if (ab) ab.onchange = () => { c.ai.buy = ab.checked; };
       el.querySelectorAll<HTMLButtonElement>('[data-sig]').forEach((b) => b.onclick = () => { c.signalMode = +b.dataset.sig!; audio.sfx('click'); this.toast(`Ampeln: ${SIGNAL_MODES[c.signalMode]}`, 'info'); this.renderPanel(); });
     }
+    el.querySelectorAll<HTMLButtonElement>('[data-dens]').forEach((b) => b.onclick = () => { this.g.c.life.dens = +b.dataset.dens!; audio.sfx('click'); this.renderPanel(); });
+    const ll = $('#life-log', el); if (ll) ll.onclick = (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-lifego]'); const n = b && this.g.life.news[+b.dataset.lifego!]; if (n) { this.g.cam.jump(n.x, n.z, 120); audio.sfx('click'); } };
+    const lev = $<HTMLInputElement>('#life-ev', el); if (lev) lev.onchange = () => { this.g.c.life.events = lev.checked; };
+    const lnw = $<HTMLInputElement>('#life-news', el); if (lnw) lnw.onchange = () => { this.g.c.life.news = lnw.checked; };
     el.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => b.onclick = () => { audio.sfx('click'); this.openPanel(b.dataset.go!); });
     const hp = $<HTMLInputElement>('#haptic', el); if (hp) hp.onchange = () => { audio.haptic = hp.checked; saveSetting('haptic', hp.checked); if (hp.checked) audio.sfx('build'); };
     const ar = $<HTMLInputElement>('#autores', el); if (ar) ar.onchange = () => { g.sc.autoRes = ar.checked; if (!ar.checked) g.sc.renderer.setPixelRatio(g.sc.prMax); saveSetting('autoRes', ar.checked); };

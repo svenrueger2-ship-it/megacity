@@ -143,7 +143,7 @@ export class Blinkers {
     this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 6;
   }
   begin() { this.list = []; }
-  /** mode 0 = slow red pulse, 1 = quick flash, 2 = steady */
+  /** mode 0 = slow red pulse, 1 = quick flash, 2 = steady, 3 = hazard blinking (bright by day), 4 = steady bright (strobes) */
   add(x: number, y: number, z: number, col = 0xff2a2a, size = 2.2, mode = 0) { if (this.list.length < this.pos.count) this.list.push({ x, y, z, ph: (x * 0.13 + z * 0.07) % 6.28, col, size, mode }); }
   end() {
     this.list.forEach((l, i) => { this.pos.setXYZ(i, l.x, l.y, l.z); _c.set(l.col); this.col.setXYZ(i, _c.r, _c.g, _c.b); this.size.setX(i, l.size); });
@@ -153,6 +153,7 @@ export class Blinkers {
   update(time: number, night: number) {
     const vis = 0.25 + night * 0.75;
     this.list.forEach((l, i) => {
+      if (l.mode >= 3) { this.alpha.setX(i, l.mode === 3 ? (Math.sin(time * 7 + l.ph) > 0 ? 1 : 0.05) : 1); return; }
       const a = l.mode === 1 ? (Math.sin(time * 6 + l.ph) > 0.85 ? 1 : 0.05) : l.mode === 2 ? 0.8 : 0.15 + 0.85 * Math.max(0, Math.sin(time * 2.2 + l.ph)) ** 3;
       this.alpha.setX(i, a * vis);
     });

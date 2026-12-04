@@ -6,6 +6,7 @@ import { N, CELL, Zone } from '../config';
 import { City, Building } from '../city/city';
 import { Traffic } from '../city/traffic';
 import { Citizens } from '../city/citizens';
+import { CityLife, Icon, M_GARBAGE, M_POLICE, M_AMBULANCE, M_FIRE } from '../city/life';
 import { Geo, glowMaterial, nightUniform } from './geo';
 import { Particles, Birds, Blinkers } from './fx';
 import { buildArchetype, rotorGeometry, zoneKey, spinnersOf, wheelGeometry, gondolaGeometry, carouselGeometry } from './archetypes';
@@ -90,6 +91,12 @@ export class ObjectsView {
   sparks = new Particles(2500, true);
   private rockets: { x: number; y: number; z: number; vy: number; col: number; fuse: number }[] = [];
   blink = new Blinkers(800);
+  /** moving lights: blue lights, hazard lights, beacons (rebuilt every frame) */
+  dyn = new Blinkers(400);
+  /** Stadtleben (ambient people, scenes) */
+  life: CityLife | null = null;
+  private dogPool!: Pool; private umbPool!: Pool;
+  private icons: THREE.Sprite[] = []; private iconMats = new Map<Icon, THREE.SpriteMaterial>();
   birds: Birds;
   pointScale = 600;
   private clock = 0;
@@ -108,8 +115,9 @@ export class ObjectsView {
     const tm = glowMaterial({ roughness: 0.85 }, 0.045);
     for (let sp = 0; sp < 5; sp++) this.trees.push(new LodPool(treeGeometry(sp, true), treeGeometry(sp, false), tm, 8192, this.group, true, treeFarGeometry(sp)));
     // vehicles (7 car models + delivery truck) and pedestrians
-    for (let m = 0; m < 8; m++) { const p = new Pool(vehicleGeometry(m), this.mat, m === 7 ? 96 : 160); this.carPools.push(p); this.group.add(p.mesh); }
-    for (let k = 0; k < 3; k++) { const p = new Pool(personGeometry(k - 1), this.mat, 128); this.walkPools.push(p); this.group.add(p.mesh); }
+    for (let m = 0; m < 13; m++) { const p = new Pool(vehicleGeometry(m), this.mat, m >= 7 ? 16 : 160); this.carPools.push(p); this.group.add(p.mesh); }
+    for (let k = 0; k < 3; k++) { const p = new Pool(personGeometry(k - 1), this.mat, 256); this.walkPools.push(p); this.group.add(p.mesh); }
+    this.dogPool = new Pool(dogGeometry(), this.mat, 32); this.umbPool = new Pool(umbrellaGeometry(), this.mat, 64, false); this.group.add(this.dogPool.mesh, this.umbPool.mesh);
     for (let k = 0; k < 2; k++) { const p = new Pool(cyclistGeometry(k), this.mat, 96); this.bikePools.push(p); this.group.add(p.mesh); }
     this.rotors = new Pool(rotorGeometry(), this.mat, 64);
     this.wheels = new Pool(wheelGeometry(), this.mat, 16); this.gondolas = new Pool(gondolaGeometry(), this.mat, 256); this.carousels = new Pool(carouselGeometry(), this.mat, 32);
@@ -118,7 +126,7 @@ export class ObjectsView {
     this.group.add(this.rBody.mesh, this.rHead.mesh);
     for (const [k, geo, cap] of [['cups', cupsGeometry(), 16], ['bumper', bumperCarGeometry(), 96], ['chairs', chairsGeometry(), 16], ['ship', shipGeometry(), 16], ['drop', dropRingGeometry(), 16], ['karts', kartGeometry(), 96]] as [string, THREE.BufferGeometry, number][]) { const p = new Pool(geo, this.mat, cap); this.parkPools[k] = p; this.group.add(p.mesh); }
     this.birds = new Birds(6, [N * CELL / 2, N * CELL / 2], N * CELL * 0.35);
-    this.group.add(this.fx.points, this.sparks.points, this.blink.points, this.birds.mesh);
+    this.group.add(this.fx.points, this.sparks.points, this.blink.points, this.dyn.points, this.birds.mesh);
   }
 
   private pool(key: string): LodPool {
@@ -155,6 +163,7 @@ export class ObjectsView {
 
   update(season: number, terrainVersion: number, time: number, dt: number, camera: THREE.Camera) {
     const cam = camera.position;
+    if (this.life) this.camDist = Math.hypot(cam.x - this.life.fx, cam.z - this.life.fz, cam.y);
     const c = this.c;
     let dirty = false;
     if (this.bVer !== c.buildVersion || this.season !== season || this.tVer !== terrainVersion) { this.rebuildBuildings(season); dirty = true; }
@@ -387,7 +396,7 @@ export class ObjectsView {
       s.setScalar(Math.max(0.001, car.scale));
       m.compose(v.set(car.x, car.y, car.z), q, s);
       col.set(car.color);
-      this.carPools[Math.min(7, car.model)].add(this.group, m, col, car.park > 0 ? 0 : 1);
+      this.carPools[Math.min(12, car.model)].add(this.group, m, col, car.park > 0 ? 0 : 1);
     }
     for (const p of this.carPools) p.end();
     // pedestrians (3-pose walk cycle) and cyclists (2 pedal poses)
@@ -409,8 +418,92 @@ export class ObjectsView {
       m.compose(v.set(w.x, w.y + Math.abs(Math.cos(ph)) * 0.06, w.z), q, s);
       this.walkPools[sp > 0.4 ? 2 : sp < -0.4 ? 0 : 1].add(this.group, m, col, 0);
     }
+    this.updateLife(time, m, q, s, v, up, col);
     for (const p of this.walkPools) p.end();
     for (const p of this.bikePools) p.end();
+  }
+
+  /** Stadtleben: ambient people, dogs, umbrellas, scene vehicles, blue lights, icons, smoke */
+  private updateLife(time: number, m: THREE.Matrix4, q: THREE.Quaternion, s: THREE.Vector3, v: THREE.Vector3, up: THREE.Vector3, col: THREE.Color) {
+    const L = this.life, dyn = this.dyn;
+    dyn.begin(); this.dogPool.begin(); this.umbPool.begin();
+    let ic = 0;
+    if (L) {
+      const rain = this.c.wx.w.rain > 0.25;
+      const umb = new THREE.Color(), U = [0x1f2937, 0xdc2626, 0x2563eb, 0x16a34a, 0xfacc15, 0x7c3aed];
+      for (const p of L.peds) {
+        const sc = Math.max(0.001, p.scale) * (p.kind === 2 ? 0.72 : 1);
+        col.set(p.shirt);
+        const moving = p.state === 0;
+        const ph = time * (p.kind === 1 ? 7 : 3.4) * p.speed + p.ph, sp = moving ? Math.sin(ph) : 0;
+        q.setFromAxisAngle(up, p.yaw + (moving ? sp * 0.04 : Math.sin(time * 1.3 + p.ph) * 0.08));
+        s.setScalar(sc);
+        m.compose(v.set(p.x, p.y + (moving ? Math.abs(Math.cos(ph)) * (p.kind === 1 ? 0.14 : 0.06) : 0), p.z), q, s);
+        this.walkPools[sp > 0.4 ? 2 : sp < -0.4 ? 0 : 1].add(this.group, m, col, 0);
+        if (rain && p.kind !== 1 && p.kind !== 2) { m.compose(v.set(p.x, p.y, p.z), q, s); this.umbPool.add(this.group, m, umb.set(U[p.id % U.length]), 0); }
+        if (p.dog) { const d = p.dog; q.setFromAxisAngle(up, d.yaw); s.setScalar(Math.max(0.001, p.scale)); m.compose(v.set(d.x, d.y + (p.state === 0 ? Math.abs(Math.sin(ph * 1.4)) * 0.05 : 0), d.z), q, s); this.dogPool.add(this.group, m, col.set(d.col), 0); }
+        if (p.state === 2 && p.bubble && p.scale > 0.9) this.icon(ic++, p.x, p.y + 2.3, p.z, 'chat');
+      }
+      s.setScalar(1);
+      for (const st of L.standers()) {
+        const bob = st.bob === 1 ? Math.abs(Math.sin(time * 4 + st.x)) * 0.05 : st.bob === 2 ? Math.abs(Math.sin(time * 6 + st.x * 3)) * 0.25 : 0;
+        q.setFromAxisAngle(up, st.yaw + (st.bob ? Math.sin(time * 2 + st.z) * 0.15 : 0)); s.setScalar(st.scale);
+        m.compose(v.set(st.x, st.y + bob, st.z), q, s);
+        const pose = st.bob === 2 ? (Math.sin(time * 5 + st.x) > 0 ? 2 : 0) : 1;
+        this.walkPools[pose].add(this.group, m, col.set(st.shirt), 0);
+        if (rain && st.scale >= 1) this.umbPool.add(this.group, m, col.set(0x1f2937), 0);
+      }
+      s.setScalar(1);
+      for (const sv of L.statics()) {
+        q.setFromAxisAngle(up, sv.yaw); m.compose(v.set(sv.x, sv.y, sv.z), q, s);
+        this.carPools[sv.model].add(this.group, m, col.set(sv.color), 1);
+        this.vehLights(sv.model, sv.x, sv.y, sv.z, sv.yaw, sv.lights === 'hazard' ? 'hazard' : 'blue', time);
+      }
+      for (const car of this.traffic.cars) if (car.model >= 8 && car.model !== 12 && car.scale > 0.5) this.vehLights(car.model, car.x, car.y, car.z, car.yaw, car.model === M_GARBAGE ? 'orange' : 'blue', time);
+      for (const sc2 of L.scenes) {
+        for (const i of sc2.icons) this.icon(ic++, i.x, i.y + Math.sin(time * 2 + i.x) * 0.25, i.z, i.icon);
+        if (sc2.smoke && Math.random() < 0.6) { const j = () => (Math.random() - 0.5) * 3; const g = 0.22 + Math.random() * 0.12; this.fx.emit(sc2.smoke.x + j(), sc2.smoke.y, sc2.smoke.z + j(), j() * 0.3, 3 + Math.random() * 2, j() * 0.3, 6 + Math.random() * 3, 3, 14, _col.setRGB(g, g, g), 0.7, -0.1, 0.25); if (Math.random() < 0.3) this.sparks.emit(sc2.smoke.x + j() * 0.5, sc2.smoke.y - 2, sc2.smoke.z + j() * 0.5, j() * 0.3, 2 + Math.random() * 2, j() * 0.3, 0.6, 1.2, 0.4, 0xff7a1a, 1, 1, 0.6); }
+        if (sc2.type === 'snowball' && Math.random() < 0.08 && sc2.people.length > 1) { const a = sc2.people[(Math.random() * sc2.people.length) | 0], b = sc2.people[(Math.random() * sc2.people.length) | 0]; if (a !== b) this.sparks.emit(a.x, a.y + 1.4, a.z, (b.x - a.x) * 0.9, 3.5, (b.z - a.z) * 0.9, 0.35, 1.3, 1.1, 0xffffff, 1, 9.8, 0.05); }
+      }
+    }
+    for (let k = ic; k < this.icons.length; k++) this.icons[k].visible = false;
+    dyn.end(); this.dogPool.end(); this.umbPool.end();
+    dyn.mat.uniforms.uScale.value = this.pointScale; dyn.update(time, nightUniform.value);
+  }
+  private vehLights(model: number, x: number, y: number, z: number, yaw: number, kind: 'blue' | 'hazard' | 'orange', time: number) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = fz, rz = -fx;
+    if (kind === 'hazard') { for (const [a, b] of [[2.1, 0.8], [2.1, -0.8], [-2.1, 0.8], [-2.1, -0.8]]) this.dyn.add(x + fx * a + rx * b, y + 0.75, z + fz * a + rz * b, 0xffa31a, 1.6, 3); return; }
+    if (kind === 'orange') { this.dyn.add(x + fx * 2.3, y + 3.0, z + fz * 2.3, 0xff9500, 2.2, 3); return; }
+    const top = model === M_POLICE ? 1.75 : model === M_AMBULANCE ? 2.55 : 2.6, fwd = model === M_FIRE ? 2.6 : model === M_AMBULANCE ? 1.6 : -0.2;
+    const on = Math.sin(time * 14) > 0;
+    this.dyn.add(x + fx * fwd + rx * 0.45, y + top, z + fz * fwd + rz * 0.45, on ? 0x2a6bff : 0x0a1a66, on ? 2.6 : 1.2, 4);
+    this.dyn.add(x + fx * fwd - rx * 0.45, y + top, z + fz * fwd - rz * 0.45, on ? 0x0a1a66 : 0x2a6bff, on ? 1.2 : 2.6, 4);
+    void M_POLICE;
+  }
+  private icon(k: number, x: number, y: number, z: number, kind: Icon) {
+    let sp = this.icons[k];
+    if (!sp) { sp = new THREE.Sprite(this.iconMat(kind)); sp.renderOrder = 8; this.icons.push(sp); this.group.add(sp); }
+    sp.material = this.iconMat(kind);
+    sp.visible = true; sp.position.set(x, y, z);
+    const sc = Math.max(1.6, Math.min(9, this.camDist * 0.012));
+    sp.scale.set(sc, sc, 1);
+  }
+  camDist = 200;
+  private iconMat(kind: Icon): THREE.SpriteMaterial {
+    let mt = this.iconMats.get(kind);
+    if (mt) return mt;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    const g = cv.getContext('2d')!;
+    const bg = { chat: '#ffffff', music: '#a855f7', heart: '#f43f5e', alert: '#f59e0b', ice: '#f9a8d4', snow: '#7dd3fc' }[kind];
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.arc(33, 30, 25, 0, Math.PI * 2); g.fill();
+    g.fillStyle = bg; g.beginPath(); g.arc(32, 28, 24, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.moveTo(22, 46); g.lineTo(18, 60); g.lineTo(34, 50); g.fill();
+    g.fillStyle = kind === 'chat' ? '#334155' : '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = 'bold 30px sans-serif';
+    g.fillText({ chat: '…', music: '♪', heart: '♥', alert: '!', ice: '🍦', snow: '❄' }[kind], 32, kind === 'chat' ? 22 : 29);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    mt = new THREE.SpriteMaterial({ map: tex, depthTest: true, depthWrite: false, transparent: true, fog: false, toneMapped: false });
+    this.iconMats.set(kind, mt); return mt;
   }
 
   private updateRotors(time: number) {
@@ -528,6 +621,20 @@ export function vehicleGeometry(m: number): THREE.BufferGeometry {
     case 4: g.box(0, 0.35, 0, 2.0, 2.0, 5.0, W); g.box(0, 1.35, 2.25, 1.95, 0.75, 0.55, GL); g.facadeQuad(0, 0, 2.0, 5.0, 1, -1.2, 1.6, 1.4, 2.0, 0.02, GL, 0.2); wheels(5.0, 2.0, 0.36); lights(5.0, 2.0, 0.75); break; // van
     case 5: g.box(0, 0.4, 0, 1.95, 0.8, 5.0, W); cabin(2.0, 1.95, 1.2, 0.72, 0.6); g.box(0, 1.2, -1.45, 1.95, 0.35, 2.1, W); g.box(0, 1.2, -1.45, 1.7, 0.36, 1.9, 0x3f3f46); wheels(5.0, 1.95, 0.4); lights(5.0, 1.95, 0.85); break; // pickup
     case 6: g.box(0, 0.3, 0, 1.8, 0.7, 4.4, 0xffd23f); cabin(2.3, 1.8, 1.0, 0.62, -0.2); g.box(0, 1.67, -0.2, 0.7, 0.28, 0.35, 0xfff3b0, { glow: 1 }); wheels(4.4, 1.8); lights(4.4, 1.8, 0.65); break; // taxi
+    case 8: // police: white with blue stripe and light bar
+      g.box(0, 0.3, 0, 1.85, 0.7, 4.6, W); cabin(2.4, 1.85, 1.0, 0.62, -0.2); g.box(0, 0.62, 0, 1.88, 0.18, 4.4, 0x1d4ed8); g.box(0, 1.65, -0.2, 1.2, 0.16, 0.4, 0x1e3a8a, { glow: 0.6 }); wheels(4.6, 1.85); lights(4.6, 1.85, 0.65); break;
+    case 9: // ambulance: high white van, red stripe, blue lights
+      g.box(0, 0.35, 0, 2.1, 2.2, 5.6, W); g.box(0, 1.35, 2.5, 2.05, 0.75, 0.6, GL); g.box(0, 1.1, -0.3, 2.13, 0.3, 4.6, 0xdc2626); g.box(0, 1.6, -0.6, 0.3, 0.7, 0.05, 0xdc2626); g.box(0, 2.55, 1.6, 1.4, 0.16, 0.35, 0x1e3a8a, { glow: 0.6 }); wheels(5.6, 2.1, 0.38); lights(5.6, 2.1, 0.8); break;
+    case 10: // fire truck: red, ladder on top
+      g.box(0, 0.5, 2.4, 2.3, 2.2, 2.0, 0xdc2626); g.box(0, 1.6, 3.25, 2.25, 0.8, 0.3, GL); g.box(0, 0.5, -1.0, 2.4, 2.1, 5.2, 0xdc2626); g.box(0, 1.2, -1.0, 2.42, 0.18, 5.2, 0xf1f5f9);
+      g.box(0, 2.6, -0.8, 0.9, 0.18, 6.6, 0xd1d5db); for (let k = 0; k < 9; k++) g.box(0, 2.78, -3.8 + k * 0.75, 0.9, 0.06, 0.08, 0x9ca3af); g.box(0, 2.7, 2.6, 1.5, 0.16, 0.35, 0x1e3a8a, { glow: 0.6 });
+      for (const z of [2.6, -0.6, -2.6]) for (const x of [-1.05, 1.05]) g.box(x, 0, z, 0.35, 0.9, 0.9, T); break;
+    case 11: // garbage truck: orange
+      g.box(0, 0.5, 2.4, 2.2, 2.0, 1.8, 0xf97316); g.box(0, 1.5, 2.6, 2.24, 0.8, 1.4, GL); g.box(0, 0.5, -0.9, 2.3, 2.6, 4.6, 0xfb923c); g.box(0, 0.4, -3.35, 2.2, 2.3, 0.4, 0x475569); g.box(0, 3.1, 2.2, 0.5, 0.2, 0.4, 0xff9500, { glow: 0.8 });
+      for (const z of [2.4, -0.4, -2.4]) for (const x of [-1.0, 1.0]) g.box(x, 0, z, 0.35, 0.85, 0.85, T); break;
+    case 12: // ice cream van: pastel with a cone on the roof
+      g.box(0, 0.35, 0, 2.0, 2.1, 5.0, 0xfdf2f8); g.box(0, 1.35, 2.25, 1.95, 0.75, 0.55, GL); g.box(0, 0.6, 0, 2.03, 0.35, 5.0, 0xf472b6); g.box(1.02, 1.2, -0.6, 0.04, 0.8, 2.0, 0x22303f); g.box(1.25, 1.95, -0.6, 0.5, 0.06, 2.2, 0xf9a8d4);
+      g.cone(0, 2.45, -0.6, 0.35, 0.9, 0xd9a066, 8); g.blob(0, 3.2, -0.6, 0.42, 0.5, 0xfbcfe8); wheels(5.0, 2.0, 0.36); lights(5.0, 2.0, 0.75); break;
     default: // delivery truck
       g.box(0, 0.5, 2.3, 2.2, 2.0, 1.8, 0x2563eb); g.box(0, 1.5, 2.4, 2.24, 0.8, 1.4, GL); g.box(0, 0.5, -0.9, 2.3, 2.8, 4.6, W);
       g.box(0, 3.3, -0.9, 2.3, 0.1, 4.6, 0xe63946); g.box(0, 0.3, 0.2, 2.0, 0.3, 7.6, 0x374151);
@@ -555,6 +662,21 @@ export function personGeometry(pose = 0): THREE.BufferGeometry {
   limb(-0.31, 1.5, 0.55, 0.12, 0.16, -sw * 0.8, 0xffffff); limb(0.31, 1.5, 0.55, 0.12, 0.16, sw * 0.8, 0xffffff); // arms
   g.blob(0, 1.5, 0, 0.17, 0.38, 0xf1c27d);                                                             // head
   g.box(0, 1.78, -0.02, 0.3, 0.1, 0.3, 0x4a3426);                                                      // hair
+  return g.build(false);
+}
+/** small dog (coat = instance colour) */
+export function dogGeometry(): THREE.BufferGeometry {
+  const g = new Geo(true), W = 0xffffff;
+  g.box(0, 0.28, 0, 0.26, 0.26, 0.62, W); g.box(0, 0.42, 0.36, 0.22, 0.22, 0.24, W); g.box(0, 0.4, 0.52, 0.12, 0.1, 0.12, 0x2b2b2b);
+  for (const [x, z] of [[-0.09, 0.22], [0.09, 0.22], [-0.09, -0.22], [0.09, -0.22]]) g.box(x, 0, z, 0.07, 0.28, 0.07, W);
+  g.box(0, 0.44, -0.36, 0.05, 0.05, 0.22, W); g.box(-0.08, 0.6, 0.34, 0.05, 0.1, 0.05, W); g.box(0.08, 0.6, 0.34, 0.05, 0.1, 0.05, W);
+  return g.build(false);
+}
+/** open umbrella held above a pedestrian (canopy = instance colour) */
+export function umbrellaGeometry(): THREE.BufferGeometry {
+  const g = new Geo(true);
+  g.box(0.3, 1.3, 0.1, 0.03, 1.05, 0.03, 0x1f2937);
+  g.cone(0.3, 2.15, 0.1, 0.75, 0.32, 0xffffff, 8);
   return g.build(false);
 }
 /** cyclist (rider shirt takes the instance colour), two pedal poses */

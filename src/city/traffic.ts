@@ -11,6 +11,8 @@ export interface Car {
   x: number; y: number; z: number; yaw: number; wait: number; dest: number; alive: boolean;
   /** citizen driving (-1 = delivery truck), car model, parking phase */
   cid: number; model: number; park: number; lane: number; scale: number;
+  /** emergency vehicle with blue lights: does not stop at red */
+  prio?: boolean;
 }
 
 class Heap {
@@ -86,7 +88,7 @@ export class Traffic {
   }
 
   /** A* over car roads; cost prefers fast and empty roads */
-  findPath(from: number, to: number, walk = false): Int32Array | null {
+  findPath(from: number, to: number, walk = false, maxIt = 40000): Int32Array | null {
     if (from < 0 || to < 0 || from === to) return null;
     const c = this.c, g = this.gScore, came = this.came, st = this.stamp;
     const sn = ++this.stampN;
@@ -94,7 +96,7 @@ export class Traffic {
     const h = new Heap();
     g[from] = 0; st[from] = sn; came[from] = -1; h.push(from, 0);
     let it = 0;
-    while (h.size && it++ < 40000) {
+    while (h.size && it++ < maxIt) {
       const cur = h.pop();
       if (cur === to) break;
       const x = cur % N, z = (cur / N) | 0, gc = g[cur];
@@ -223,7 +225,7 @@ export class Traffic {
         if ((this.occ[nx] >= nr.capacity && car.wait < 4) || this.block[nx]) blocked = true;
       }
       // traffic light in front: brake early, stop exactly at the line; on yellow only if there is still room to brake
-      if (lights && !blocked && car.t > 0.2 && car.k < p.length - 1) {
+      if (lights && !blocked && !car.prio && car.t > 0.2 && car.k < p.length - 1) {
         const nx = p[car.k + 1];
         if (sg.at[nx] >= 0) {
           const st = sg.state(nx, Math.abs(nx - cur) === 1 ? 0 : 1);

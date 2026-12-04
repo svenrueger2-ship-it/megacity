@@ -42,7 +42,7 @@ async function get<T>(store: string, key: string): Promise<T | undefined> {
   return new Promise((res, rej) => { const tx = d.transaction(store, 'readonly'); const r = tx.objectStore(store).get(key); r.onsuccess = () => res(r.result as T); r.onerror = () => rej(r.error); });
 }
 
-const CITY_KEYS = ['name', 'mode', 'money', 'taxes', 'serviceBudget', 'loans', 'day', 'tod', 'milestone', 'notices', 'noticeId', 'peakPop', 'policies', 'priceIndex', 'wageIndex', 'inflation', 'phase', 'phaseMonths', 'seasonLock', 'todLock', 'ai', 'signalMode'] as const;
+const CITY_KEYS = ['name', 'mode', 'money', 'taxes', 'serviceBudget', 'loans', 'day', 'tod', 'milestone', 'notices', 'noticeId', 'peakPop', 'policies', 'priceIndex', 'wageIndex', 'inflation', 'phase', 'phaseMonths', 'seasonLock', 'todLock', 'ai', 'signalMode', 'life'] as const;
 
 export async function saveGame(g: Game, slot: Slot): Promise<void> {
   const c = g.c, t = g.t;
@@ -82,6 +82,7 @@ export async function loadGame(g: Game, slot: Slot): Promise<boolean> {
   for (const k of CITY_KEYS) if (d.city[k] !== undefined) cc[k] = d.city[k];
   while (c.taxes.length < 7) c.taxes.push(9);
   c.ai = { ...newAi(), ...(c.ai || {}) };
+  c.life = Object.assign({ dens: 1, events: true, news: true }, c.life || {});
   c.st.history = (d.city.history as City['st']['history']) || [];
   c.rng.state = (d.city.rng as number) || 1;
   for (const raw of d.buildings as City['buildings']) {

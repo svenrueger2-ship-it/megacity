@@ -8,6 +8,7 @@ import { City, Building } from '../city/city';
 import { Sim } from '../city/sim';
 import { Traffic } from '../city/traffic';
 import { Citizens } from '../city/citizens';
+import { CityLife } from '../city/life';
 import { SVC, PROP } from '../city/defs';
 import { SceneCtx } from '../render/scene';
 import { TerrainView, terrainUniforms, setOwnedPlots } from '../render/terrainView';
@@ -57,7 +58,7 @@ export type Selection = { kind: 'building'; b: Building } | { kind: 'road'; x: n
   | { kind: 'guest'; id: number } | { kind: 'animal'; id: number } | { kind: 'coaster'; id: number } | { kind: 'encl'; id: number };
 
 export class Game {
-  sc: SceneCtx; t = new Terrain(); c: City; sim: Sim; traffic: Traffic; citizens!: Citizens;
+  sc: SceneCtx; t = new Terrain(); c: City; sim: Sim; traffic: Traffic; citizens!: Citizens; life!: CityLife;
   /** camera follows this citizen */
   follow = -1;
   /** KI-Baumeister (autopilot) */
@@ -127,7 +128,8 @@ export class Game {
     }
     this.plotsVer = -1;
     this.sim = new Sim(this.c); this.traffic = new Traffic(this.c); this.citizens = new Citizens(this.c, this.traffic); this.follow = -1;
-    this.tv = new TerrainView(this.t); this.rv = new RoadView(this.c); this.rv.signals = this.traffic.signals; this.ov = new ObjectsView(this.c, this.traffic, this.citizens); this.overlay = new Overlay(this.c);
+    this.life = new CityLife(this.c, this.traffic); this.life.onNews = (t, k) => this.ev.toast(t, k);
+    this.tv = new TerrainView(this.t); this.rv = new RoadView(this.c); this.rv.signals = this.traffic.signals; this.ov = new ObjectsView(this.c, this.traffic, this.citizens); this.ov.life = this.life; this.overlay = new Overlay(this.c);
     this.live = new ParkLive(this.c); this.pv = new ParkView(this.c, this.live); this.followGuest = -1;
     this.ov.running = (b) => this.live.running(b);
     this.ov.riders = (b) => this.live.ridersOf(b);
@@ -162,15 +164,18 @@ export class Game {
       if (!c.todLock) c.tod = (c.tod + gdt * 24 / CYCLE_SECONDS) % 24;
       for (let k = 0, steps = Math.ceil(gdt / 0.1); k < steps; k++) this.traffic.update(gdt / steps);
       this.citizens.update(gdt, c.tod);
+      this.life.quality = this.sc.quality; this.life.update(dt, gdt, this.cam.target.x, this.cam.target.z, this.cam.smoothDist);
       this.live.update(gdt, c.tod);
       this.c.tr.update(gdt);
     }
+    else if (!this.menuMode) this.life.update(dt, 0, this.cam.target.x, this.cam.target.z, this.cam.smoothDist);
     this.traffic.speedFactor = c.wx.trafficSpeed();
     if (this.menuMode) {
       // living menu background: day/night cycle, traffic and people keep moving, cinematic camera breathing
       c.tod = (c.tod + dt * 24 / 160) % 24;
       for (let k = 0; k < 2; k++) this.traffic.update(dt / 2);
       this.citizens.update(dt, c.tod);
+      this.life.quality = this.sc.quality; this.life.update(dt, dt, this.cam.target.x, this.cam.target.z, this.cam.smoothDist);
       this.live.update(dt * 2, c.tod);
       this.c.tr.update(dt);
       if ((c.tod > 20.5 || c.tod < 4) && (this.fwAcc += dt) > 2.8) { this.fwAcc = 0; this.ov.fireworks(this.cam.target.x, this.cam.target.z, 3); }

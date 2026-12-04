@@ -78,6 +78,8 @@ export class City {
   ai: AiState = newAi();
   /** traffic lights: 0 off, 1 fixed cycle, 2 adaptive (KI-Ampeln) */
   signalMode = 2;
+  /** Stadtleben: passer-by density 0..2, random events, event messages */
+  life: { dens: number; events: boolean; news: boolean } = { dens: 1, events: true, news: true };
   plotsVersion = 1;
   roadsVersion = 1;   // bumps when the road network changes (traffic re-routes)
   zonesVersion = 1;
