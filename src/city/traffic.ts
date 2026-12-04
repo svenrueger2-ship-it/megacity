@@ -25,12 +25,44 @@ class Heap {
 }
 
 /** something on the road other cars must keep distance to (cars, buses, trams) */
-export interface RoadBody { x: number; z: number; yaw: number; len: number; ref: object; pri: number }
+export interface RoadBody { x: number; z: number; yaw: number; len: number; wid: number; ref: object; pri: number }
+/** nearest point (distance along A's heading from A's centre) of B's rectangle inside A's driving strip, or Infinity */
+export function stripAhead(ax: number, az: number, ayaw: number, awid: number, bx: number, bz: number, byaw: number, blen: number, bwid: number, look: number): number {
+  const hx = Math.sin(ayaw), hz = Math.cos(ayaw), dx = bx - ax, dz = bz - az;
+  const f0 = dx * hx + dz * hz;
+  if (f0 < -blen || f0 > look + blen) return Infinity;
+  const l0 = dx * hz - dz * hx;
+  if (Math.abs(l0) > awid / 2 + 0.35 + (blen + bwid) / 2) return Infinity;
+  const ox = Math.sin(byaw), oz = Math.cos(byaw);
+  const fa = ox * hx + oz * hz, la = ox * hz - oz * hx, fs = oz * hx - ox * hz, ls = oz * hz + ox * hx;
+  const hw = awid / 2 + 0.35, L = blen / 2, W = bwid / 2;
+  const cf = [0, 0, 0, 0], cl = [0, 0, 0, 0], S = [[L, W], [L, -W], [-L, -W], [-L, W]];
+  for (let i = 0; i < 4; i++) { cf[i] = f0 + fa * S[i][0] + fs * S[i][1]; cl[i] = l0 + la * S[i][0] + ls * S[i][1]; }
+  let m = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) & 3;
+    if (Math.abs(cl[i]) <= hw && cf[i] < m) m = cf[i];
+    for (const edge of [hw, -hw]) {
+      const d = cl[j] - cl[i];
+      if (d === 0) continue;
+      const u = (edge - cl[i]) / d;
+      if (u > 0 && u < 1) { const f = cf[i] + (cf[j] - cf[i]) * u; if (f < m) m = f; }
+    }
+  }
+  if (m === Infinity) {
+    // our strip may pass straight through B without touching a corner/edge crossing (B wider than the strip): centre test
+    return Infinity;
+  }
+  return m > look ? Infinity : m;
+}
 let PRI = 1;
 const PRI_OF = new WeakMap<object, number>();
 export function priOf(o: object): number { let p = PRI_OF.get(o); if (p === undefined) PRI_OF.set(o, p = PRI++); return p; }
 const BUCKET = 16, BN = Math.ceil((N * CELL) / BUCKET);
 /** vehicle length in metres by car model */
+/** where a vehicle stops before the next cell (stop line), as fraction of the current cell – long vehicles stop earlier */
+export function stopT(car: Car): number { return Math.max(0.3, (CELL - 0.5 - carLength(car) / 2) / CELL); }
+export function carWidth(car: Car): number { return car.kind === 1 || car.model === 7 || (car.model >= 9 && car.model <= 11) ? 2.4 : 2.0; }
 export function carLength(car: Car): number { return car.kind === 1 || car.model === 7 ? 7.2 : car.model >= 10 && car.model <= 11 ? 8.5 : car.model === 4 || car.model === 9 ? 5.4 : 4.5; }
 
 const CAR_COLORS = [0xe9ecef, 0x1f2937, 0xb91c1c, 0x1d4ed8, 0x9ca3af, 0x065f46, 0xf59e0b, 0x6b21a8, 0xf8fafc, 0x374151];
@@ -61,6 +93,40 @@ export class Traffic {
   private grid = new Map<number, RoadBody[]>();
   private carBody = new Map<Car, RoadBody>();
 
+  /** junction cells (3+ car-road neighbours) and the movements (from → to cell) currently inside each */
+  junc = new Uint8Array(N * N); private juncVer = -1;
+  /** junction movements of buses and trams (filled by the transit system every frame) */
+  extJ = new Map<number, [number, number][]>();
+  private jUse = new Map<number, [number, number][]>();
+  private slow = new Uint8Array(N * N); private slowList: number[] = [];
+  refreshJunctions() {
+    if (this.juncVer === this.c.roadsVersion) return;
+    this.juncVer = this.c.roadsVersion; this.junc.fill(0);
+    const c = this.c;
+    for (let i = 0; i < N * N; i++) {
+      const x = i % N, z = (i / N) | 0;
+      if (!c.isCarRoad(x, z)) continue;
+      let n = 0; for (const [dx, dz] of DIRS) if (c.isCarRoad(x + dx, z + dz)) n++;
+      if (n >= 3) this.junc[i] = 1;
+    }
+  }
+  private movement(car: Car, at: number): [number, number] {
+    const p = car.path, k = p.indexOf(at, Math.max(0, car.k - 1));
+    return [p[Math.max(0, k - 1)], p[Math.min(p.length - 1, k + 1)]];
+  }
+  /** may a car doing movement m enter junction j? Only together with cars from the same side or straight oncoming traffic */
+  juncFree(j: number, m: [number, number]): boolean {
+    const list = [...(this.jUse.get(j) || []), ...(this.extJ.get(j) || [])]; if (!list.length) return true;
+    const straight = m[0] + m[1] === 2 * j;
+    for (const o of list) {
+      if (o[0] === m[0]) continue;                                                     // following through
+      if (straight && o[0] + o[1] === 2 * j && o[0] === m[1] && o[1] === m[0]) continue; // straight oncoming
+      return false;
+    }
+    return true;
+  }
+  private jAdd(j: number, m: [number, number]) { let a = this.jUse.get(j); if (!a) this.jUse.set(j, a = []); a.push(m); }
+
   /** spatial index of everything driving on roads, rebuilt every update */
   private index() {
     this.grid.clear(); this.bodies.length = 0; this.carBody.clear();
@@ -71,14 +137,14 @@ export class Traffic {
     };
     for (const car of this.cars) {
       if (!car.alive || car.hold || (car.park > 0.6) || car.scale < 0.9) continue;
-      const b = { x: car.x, z: car.z, yaw: car.yaw, len: carLength(car), ref: car as object, pri: car.prio ? -priOf(car) : priOf(car) };
+      const b = { x: car.x, z: car.z, yaw: car.yaw, len: carLength(car), wid: carWidth(car), ref: car as object, pri: car.prio ? -priOf(car) : priOf(car) };
       this.carBody.set(car, b); add(b);
     }
     for (const b of this.extern) add(b);
   }
   /** put a car that just appeared into the index right away (so the next one sees it) */
   private addBody(car: Car) {
-    const b = { x: car.x, z: car.z, yaw: car.yaw, len: carLength(car), ref: car as object, pri: car.prio ? -priOf(car) : priOf(car) };
+    const b = { x: car.x, z: car.z, yaw: car.yaw, len: carLength(car), wid: carWidth(car), ref: car as object, pri: car.prio ? -priOf(car) : priOf(car) };
     this.carBody.set(car, b);
     const k = Math.floor(b.x / BUCKET) * BN + Math.floor(b.z / BUCKET);
     let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(b);
@@ -91,33 +157,37 @@ export class Traffic {
       for (const o of a) {
         if (o.ref === car) continue;
         const dx = o.x - car.x, dz = o.z - car.z, lat = Math.abs(dx * hz - dz * hx), f = Math.abs(dx * hx + dz * hz);
-        if (lat < 2.4 && f < (carLength(car) + o.len) / 2 + 1.5) return false;
+        if ((lat < 2.6 && f < (carLength(car) + o.len) / 2 + 1.5) || Math.hypot(dx, dz) < (carLength(car) + o.len) / 2 + 0.5) return false;
       }
     }
     return true;
   }
   /** free distance (metres, bumper to bumper) in front of a vehicle at (x, z) heading yaw.
-   *  Same-lane vehicles ahead count fully; vehicles crossing right in front (junctions) count unless we waited long. */
-  gapAhead(x: number, z: number, yaw: number, len: number, self: object, look = 34, wait = 0): number {
+   *  Every vehicle whose outline reaches into our driving strip counts – the car ahead in the lane as well as
+   *  anything crossing or turning in front at a junction. If two vehicles are in each other's way, a fixed priority
+   *  decides who goes first (emergency vehicles first), so nobody blocks forever and nobody drives into anybody. */
+  gapAhead(x: number, z: number, yaw: number, len: number, self: object, look = 34, wait = 0, wid = 2.1): number {
     const selfPri = (self as Car).prio ? -priOf(self) : priOf(self);
-    const hx = Math.sin(yaw), hz = Math.cos(yaw);
     let gap = Infinity;
     const bx = Math.floor(x / BUCKET), bz = Math.floor(z / BUCKET), R = Math.ceil(look / BUCKET);
     for (let ix = bx - R; ix <= bx + R; ix++) for (let iz = bz - R; iz <= bz + R; iz++) {
       const a = this.grid.get(ix * BN + iz); if (!a) continue;
       for (const o of a) {
         if (o.ref === self) continue;
-        const dx = o.x - x, dz = o.z - z, f = dx * hx + dz * hz;
-        if (f <= 0.01 || f > look + o.len) continue;
-        const lat = Math.abs(dx * hz - dz * hx), hd = Math.cos(o.yaw - yaw);
-        let g = Infinity;
-        if (hd > 0.55 && lat < 1.7) g = f - (len + o.len) / 2;                     // same lane, same direction
-        else if (hd > -0.9 && hd <= 0.55 && lat < 2.6 && f < len / 2 + 5 && wait < 6) {               // crossing in front
-          // if we are just as much in its way, only one of the two waits (fixed priority, emergency vehicles first)
-          const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw), f2 = -dx * ox - dz * oz, lat2 = Math.abs(-dx * oz + dz * ox);
-          const mutual = f2 > 0.01 && lat2 < 2.6 && f2 < o.len / 2 + 5;
-          if (!mutual || o.pri < selfPri) g = f - len / 2 - 1.6;
+        const f = stripAhead(x, z, yaw, wid, o.x, o.z, o.yaw, o.len, o.wid, look + len / 2);
+        if (f === Infinity || f < 0) continue;                         // not in our way (or behind our centre)
+        const same = Math.cos(o.yaw - yaw) > 0.55;
+        if (!same) {
+          if (wait > 20) continue;                                     // emergency exit from rare gridlocks
+          // are we just as much in its way? the one closer to the meeting point goes first, on a tie the priority decides
+          const back = stripAhead(o.x, o.z, o.yaw, o.wid, x, z, yaw, len, wid, o.len / 2 + 12);
+          if (back !== Infinity && back >= 0) {
+            const mine = f - len / 2, its = back - o.len / 2;
+            // never drive on when its outline is right in front of our bumper – only decide early, while there is room
+            if (mine > 2.5 && (mine < its - 0.8 || (Math.abs(mine - its) <= 0.8 && o.pri > selfPri))) continue;
+          }
         }
+        const g = f - len / 2;
         if (g < gap) gap = g;
       }
     }
@@ -242,7 +312,9 @@ export class Traffic {
     const z = u * u * a0[1] + 2 * u * t * c1[1] + t * t * a1[1];
     let tx = 2 * u * (c1[0] - a0[0]) + 2 * t * (a1[0] - c1[0]);
     let tz = 2 * u * (c1[1] - a0[1]) + 2 * t * (a1[1] - c1[1]);
-    const len = Math.hypot(tx, tz) || 1; tx /= len; tz /= len;
+    let len = Math.hypot(tx, tz);
+    if (len < 1e-6) { tx = c2[0] - c1[0]; tz = c2[1] - c1[1]; len = Math.hypot(tx, tz) || 1; } // start of the trip: face the next cell
+    tx /= len; tz /= len;
     const r = this.c.road[p[k]];
     const lane = (r === 3 ? 2.6 : r === 2 ? 2.4 : 1.6) + car.lane;
     car.x = x - tz * lane; car.z = z + tx * lane;
@@ -283,6 +355,18 @@ export class Traffic {
       sg.update(dt);
     }
     this.index();
+    this.refreshJunctions(); this.jUse.clear();
+    // a vehicle occupies a junction while any part of it is inside (long trucks reach in from the cells around it)
+    for (const i of this.slowList) this.slow[i] = 0;
+    this.slowList.length = 0;
+    for (const car of this.cars) {
+      if (car.hold || car.park > 0) continue;
+      const p = car.path, k = car.k, half = carLength(car) / 2;
+      if (car.speed < 1.5 && this.slow[p[k]] < 255) { if (!this.slow[p[k]]) this.slowList.push(p[k]); this.slow[p[k]]++; }
+      if (this.junc[p[k]]) this.jAdd(p[k], [p[Math.max(0, k - 1)], p[Math.min(p.length - 1, k + 1)]]);
+      if (k + 1 < p.length && this.junc[p[k + 1]] && car.t > stopT(car) + 0.02) this.jAdd(p[k + 1], [p[k], p[Math.min(p.length - 1, k + 2)]]);
+      if (k >= 1 && this.junc[p[k - 1]] && car.t * CELL < half + 0.4) this.jAdd(p[k - 1], [p[Math.max(0, k - 2)], p[k]]);
+    }
     let flow = 0, moving = 0;
     for (const car of this.cars) {
       const p = car.path;
@@ -303,23 +387,30 @@ export class Traffic {
       const vmax = r.speed * car.maxSpeed * 1.6 * this.speedFactor; // time compression: commutes take about an in-game hour
       // queue if the next cell is full
       let blocked = false, red = false;
-      if (car.t > 0.55 && car.k < p.length - 1) {
+      const tStop = stopT(car), committed = car.t > tStop + 0.04;
+      if (car.t > tStop - 0.35 && car.k < p.length - 1) {
         const nx = p[car.k + 1], nr = ROADS[c.road[nx]];
         if (!nr || !nr.cars) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); continue; }
         // queue when the next cell is full – but never wait forever (prevents gridlock at junctions)
         if ((this.occ[nx] >= nr.capacity && car.wait < 4) || this.block[nx]) blocked = true;
+        // junction ahead: enter only if no crossing or turning traffic is inside (no crashes in the middle)
+        if (!blocked && !committed && this.junc[nx] && car.wait < 25) {
+          const exit = p[Math.min(p.length - 1, car.k + 2)];
+          // … and never block the box: only go if the road behind the junction is not standing still
+          if (!this.juncFree(nx, [cur, exit]) || (exit !== nx && !this.junc[exit] && this.slow[exit] > 0)) blocked = true;
+        }
       }
       // traffic light in front: brake early, stop exactly at the line; on yellow only if there is still room to brake
       if (lights && !blocked && !car.prio && car.t > 0.2 && car.k < p.length - 1) {
         const nx = p[car.k + 1];
         if (sg.at[nx] >= 0) {
           const st = sg.state(nx, Math.abs(nx - cur) === 1 ? 0 : 1);
-          if ((st === 2 && car.t < 0.86) || (st === 1 && car.t < 0.6)) { red = true; blocked = true; }
+          if ((st === 2 && !committed) || (st === 1 && car.t < tStop - 0.25)) { red = true; blocked = true; }
         }
       }
       // keep distance to the vehicle in front (no driving into each other, queues with real gaps)
       const len = carLength(car);
-      const gap = this.gapAhead(car.x, car.z, car.yaw, len, car, 34, car.wait);
+      const gap = this.gapAhead(car.x, car.z, car.yaw, len, car, 34, car.wait, carWidth(car));
       let targetV = blocked ? 0 : vmax * (this.occ[cur] > r.capacity ? 0.5 : 1);
       if (gap < Infinity) targetV = Math.min(targetV, Math.max(0, gap - 1.8) * 1.6);
       car.speed += (targetV - car.speed) * Math.min(1, dt * 2.5);
@@ -330,12 +421,13 @@ export class Traffic {
       else if (held) { car.wait += dt; if (car.wait > 60) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } }
       else car.wait = Math.max(0, car.wait - dt * 2);
       car.t += Math.min(car.speed * dt, Math.max(0, gap - 1.0)) / CELL;
-      if (red && car.t > 0.84) { car.t = 0.84; car.speed = 0; }
+      if (blocked && !committed && car.t > tStop) { car.t = tStop; car.speed = 0; }
       while (car.t >= 1) {
         if (car.k >= p.length - 1) { car.t = 0.6; car.park = 0.001; this.occ[cur] = Math.max(0, this.occ[cur] - 1); break; }
         this.occ[cur] = Math.max(0, this.occ[cur] - 1);
         car.k++; car.t -= 1;
         this.occ[p[car.k]]++;
+        if (this.junc[p[car.k]]) this.jAdd(p[car.k], [p[car.k - 1], p[Math.min(p.length - 1, car.k + 1)]]);
         this.load[p[car.k]] += 1;
         if (car.k >= p.length - 1 && car.t > 0.5) { car.park = 0.001; this.occ[p[car.k]] = Math.max(0, this.occ[p[car.k]] - 1); break; }
       }

@@ -4,6 +4,18 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.7.2', date: '04.12.2026', title: 'Keine Karambolagen mehr',
+    items: [
+      'Keine Karambolagen mehr an Kreuzungen: Fahrzeuge fahren nur noch in eine Kreuzung ein, wenn dort kein querender oder abbiegender Verkehr ist – gleichzeitig dürfen nur Autos aus derselben Richtung oder geradeaus aus der Gegenrichtung hinein',
+      'Die Haltelinie richtet sich nach der Fahrzeuglänge: Lkw und Busse halten früher und ragen nicht mehr in die Kreuzung',
+      'Kreuzung nicht blockieren: Wer hinter der Kreuzung im Stau stehen würde, wartet davor',
+      'Kollisionsprüfung mit den echten Fahrzeugumrissen statt nur in Fahrspur-Richtung – erkennt auch querende und abbiegende Fahrzeuge',
+      'Busse reservieren Kreuzungen ebenfalls und halten vor besetzten Kreuzungen',
+      'Behoben: Neu startende Fahrzeuge schauten in die falsche Richtung und konnten so in einem anderen Fahrzeug losfahren',
+      'Der automatische Verkehrstest prüft jetzt dichten Berufsverkehr mit vielen Lkw',
+    ],
+  },
+  {
     version: '0.7.1', date: '04.12.2026', title: 'Verkehr: Abstand halten',
     items: [
       'Autos fahren und stehen nicht mehr ineinander: Jedes Fahrzeug hält jetzt Abstand zum Vordermann, bremst rechtzeitig und reiht sich mit Lücke in Staus und an Ampeln ein',

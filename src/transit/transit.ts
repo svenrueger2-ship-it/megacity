@@ -193,7 +193,7 @@ export class Transit {
   update(dt: number) {
     if (dt <= 0) return;
     const c = this.c, tr = this.traffic;
-    if (tr) { tr.block.fill(0); tr.extern = []; }
+    if (tr) { tr.block.fill(0); tr.extern = []; tr.extJ.clear(); tr.refreshJunctions(); }
     // keep vehicle count per line
     for (const l of this.lines) {
       const r = this.route(l), ok = !this.lineState(l);
@@ -210,16 +210,22 @@ export class Transit {
       }
       if (v.dwell > 0) {
         v.dwell -= dt; if (v.dwell <= 0) v.next = (v.next + 1) % r.stopS.length; this.place(v, r, l);
-        if (tr && (l.mode === 'bus' || l.mode === 'tram')) tr.extern.push({ x: v.x, z: v.z, yaw: v.yaw, len: l.mode === 'bus' ? 11 : 23.6, ref: v, pri: priOf(v) });
+        if (tr && l.mode === 'bus') this.busJunctions(v, r);
+        if (tr && (l.mode === 'bus' || l.mode === 'tram')) tr.extern.push({ x: v.x, z: v.z, yaw: v.yaw, len: l.mode === 'bus' ? 11 : 23.6, wid: 2.6, ref: v, pri: priOf(v) });
         continue;
       }
       let vmax = M.speed * (l.mode === 'bus' ? (tr?.speedFactor ?? 1) : l.mode === 'tram' ? Math.max(0.75, tr?.speedFactor ?? 1) : 1) * 1.6;
       // bus: queue in traffic like a car
       const k = this.kAt(r, v.s), cell = r.cells[k];
+      let stopAt = Infinity;
       if (l.mode === 'bus' && tr) {
         const nk = (k + 1) % r.cells.length, nx = r.cells[nk];
         const frac = (v.s - r.cum[k]) / Math.max(0.01, r.cum[k + 1] - r.cum[k]);
-        if (frac > 0.55 && nx !== cell && ((tr.occ[nx] >= 3 && v.wait < 4) || tr.block[nx])) { vmax = 0; v.wait += dt; } else v.wait = Math.max(0, v.wait - dt);
+        const nnx = r.cells[(k + 2) % r.cells.length];
+        const jBlocked = nx !== cell && tr.junc[nx] && frac < 0.27 && !tr.juncFree(nx, [cell, nnx]) && v.wait < 25;
+        if (jBlocked) stopAt = r.cum[k] + 0.27 * (r.cum[k + 1] - r.cum[k]) - v.s;
+        if ((frac > 0.55 && nx !== cell && ((tr.occ[nx] >= 3 && v.wait < 4) || tr.block[nx])) || jBlocked) { vmax = 0; v.wait += dt; } else v.wait = Math.max(0, v.wait - dt);
+        this.busJunctions(v, r);
         if (k !== v.cellK) { this.releaseCell(v); tr.occ[cell]++; tr.load[cell] += 1; v.cellK = k; }
       } else v.cellK = k;
       // brake for the next stop
@@ -229,18 +235,28 @@ export class Transit {
       // buses and trams keep distance to cars in front of them
       let gap = Infinity;
       const len = l.mode === 'bus' ? 11 : l.mode === 'tram' ? 23.6 : 0;
-      if (tr && len) { gap = tr.gapAhead(v.x, v.z, v.yaw, len, v, 34, v.wait); if (gap < Infinity) vmax = Math.min(vmax, Math.max(0, gap - 2) * 1.5); }
+      if (tr && len) { gap = tr.gapAhead(v.x, v.z, v.yaw, len, v, 34, v.wait, 2.6); if (gap < Infinity) vmax = Math.min(vmax, Math.max(0, gap - 2) * 1.5); }
       v.v += (vmax - v.v) * Math.min(1, dt * 2);
-      const step = Math.min(v.v * dt, Math.max(0, gap - 1.2));
+      const step = Math.min(v.v * dt, Math.max(0, gap - 1.2), Math.max(0, stopAt));
       if (len && gap < 3 && v.v < 0.4) v.wait += dt;
       if (step >= dist) { v.s = target; v.v = 0; this.exchange(v, l); }
       else { v.s += step; if (v.s >= r.total) v.s -= r.total; }
       // trains close level crossings around them
       if (l.mode === 'train' && tr) for (let o = -2; o <= 3; o++) { const ci = r.cells[(k + o + r.cells.length) % r.cells.length]; if (c.road[ci] === Road.Crossing) tr.block[ci] = 1; }
       this.place(v, r, l);
-      if (tr && len) tr.extern.push({ x: v.x, z: v.z, yaw: v.yaw, len, ref: v, pri: priOf(v) });
+      if (tr && len) tr.extern.push({ x: v.x, z: v.z, yaw: v.yaw, len, wid: 2.6, ref: v, pri: priOf(v) });
     }
     this.visitorsTick(dt);
+  }
+  /** a bus occupies the junction it is in (and the one its nose / tail reaches into) */
+  private busJunctions(v: Vehicle, r: Route) {
+    const tr = this.traffic!, n = r.cells.length, k = this.kAt(r, v.s), cell = r.cells[k];
+    const frac = (v.s - r.cum[k]) / Math.max(0.01, r.cum[k + 1] - r.cum[k]);
+    const at = (o: number) => r.cells[((k + o) % n + n) % n];
+    const addJ = (j: number, m: [number, number]) => { let a = tr.extJ.get(j); if (!a) tr.extJ.set(j, a = []); a.push(m); };
+    if (tr.junc[cell]) addJ(cell, [at(-1), at(1)]);
+    if (at(1) !== cell && tr.junc[at(1)] && frac >= 0.27) addJ(at(1), [cell, at(2)]);
+    if (tr.junc[at(-1)] && frac < 0.7) addJ(at(-1), [at(-2), cell]);
   }
   private releaseCell(v: Vehicle) {
     const l = this.lines.find((x) => x.id === v.line); if (!l || l.mode !== 'bus' || !this.traffic || v.cellK < 0) return;
