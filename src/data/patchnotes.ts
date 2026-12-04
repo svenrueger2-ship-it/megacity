@@ -4,6 +4,16 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.7.1', date: '04.12.2026', title: 'Verkehr: Abstand halten',
+    items: [
+      'Autos fahren und stehen nicht mehr ineinander: Jedes Fahrzeug hält jetzt Abstand zum Vordermann, bremst rechtzeitig und reiht sich mit Lücke in Staus und an Ampeln ein',
+      'Kreuzungen: Abbiegende und querende Fahrzeuge warten aufeinander – mit fester Vorfahrt, damit sich niemand gegenseitig blockiert; Einsatzfahrzeuge haben Vorrang',
+      'Busse und Straßenbahnen halten ebenfalls Abstand, und Autos fahren nicht mehr in haltende Busse',
+      'Neue Autos fahren erst los, wenn am Straßenrand Platz ist (kein Auftauchen mitten in einem anderen Auto)',
+      'Neuer automatischer Test: prüft bei jedem Update, dass keine Fahrzeuge ineinander fahren',
+    ],
+  },
+  {
     version: '0.7.0', date: '04.12.2026', title: 'Stadtleben – Passanten, Verkehr & zufällige Ereignisse',
     items: [
       'Neu: Stadtleben! Rund um die Kamera sind jetzt viel mehr Menschen unterwegs – Spaziergänger, Jogger, Hundebesitzer mit Hund, Kinder (vor allem zu Schulzeiten) und Senioren. Die Menge richtet sich nach Einwohnerzahl, Uhrzeit und Wetter',

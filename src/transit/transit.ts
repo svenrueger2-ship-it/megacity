@@ -3,6 +3,7 @@
 // pass jams, trains close level crossings. Outside connections (rail/sea/air to the map edge) bring
 // intercity trains, cruise ships and planes with tourists.
 
+import { priOf } from '../city/traffic';
 import { N, CELL, Road } from '../config';
 import type { City, Building } from '../city/city';
 import { SVC } from '../city/defs';
@@ -192,7 +193,7 @@ export class Transit {
   update(dt: number) {
     if (dt <= 0) return;
     const c = this.c, tr = this.traffic;
-    if (tr) tr.block.fill(0);
+    if (tr) { tr.block.fill(0); tr.extern = []; }
     // keep vehicle count per line
     for (const l of this.lines) {
       const r = this.route(l), ok = !this.lineState(l);
@@ -207,7 +208,11 @@ export class Transit {
       if (v.next >= r.stopS.length || v.cellK < 0) { // (re)initialise: next stop ahead of s
         v.next = r.stopS.findIndex((s) => s >= v.s - 0.01); if (v.next < 0) v.next = 0;
       }
-      if (v.dwell > 0) { v.dwell -= dt; if (v.dwell <= 0) v.next = (v.next + 1) % r.stopS.length; this.place(v, r, l); continue; }
+      if (v.dwell > 0) {
+        v.dwell -= dt; if (v.dwell <= 0) v.next = (v.next + 1) % r.stopS.length; this.place(v, r, l);
+        if (tr && (l.mode === 'bus' || l.mode === 'tram')) tr.extern.push({ x: v.x, z: v.z, yaw: v.yaw, len: l.mode === 'bus' ? 11 : 23.6, ref: v, pri: priOf(v) });
+        continue;
+      }
       let vmax = M.speed * (l.mode === 'bus' ? (tr?.speedFactor ?? 1) : l.mode === 'tram' ? Math.max(0.75, tr?.speedFactor ?? 1) : 1) * 1.6;
       // bus: queue in traffic like a car
       const k = this.kAt(r, v.s), cell = r.cells[k];
@@ -221,13 +226,19 @@ export class Transit {
       const target = r.stopS[v.next];
       let dist = target - v.s; if (dist < -0.01) dist += r.total;
       vmax = Math.min(vmax, Math.max(2, Math.sqrt(2 * 2.2 * Math.max(0, dist)) + 1));
+      // buses and trams keep distance to cars in front of them
+      let gap = Infinity;
+      const len = l.mode === 'bus' ? 11 : l.mode === 'tram' ? 23.6 : 0;
+      if (tr && len) { gap = tr.gapAhead(v.x, v.z, v.yaw, len, v, 34, v.wait); if (gap < Infinity) vmax = Math.min(vmax, Math.max(0, gap - 2) * 1.5); }
       v.v += (vmax - v.v) * Math.min(1, dt * 2);
-      const step = v.v * dt;
+      const step = Math.min(v.v * dt, Math.max(0, gap - 1.2));
+      if (len && gap < 3 && v.v < 0.4) v.wait += dt;
       if (step >= dist) { v.s = target; v.v = 0; this.exchange(v, l); }
       else { v.s += step; if (v.s >= r.total) v.s -= r.total; }
       // trains close level crossings around them
       if (l.mode === 'train' && tr) for (let o = -2; o <= 3; o++) { const ci = r.cells[(k + o + r.cells.length) % r.cells.length]; if (c.road[ci] === Road.Crossing) tr.block[ci] = 1; }
       this.place(v, r, l);
+      if (tr && len) tr.extern.push({ x: v.x, z: v.z, yaw: v.yaw, len, ref: v, pri: priOf(v) });
     }
     this.visitorsTick(dt);
   }

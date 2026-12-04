@@ -24,7 +24,7 @@ jobs:
       - name: Typprüfung
         run: npx tsc --noEmit -p .
       - name: Simulationstest (2 Spieljahre)
-        run: npx esbuild tests/sim.test.ts --bundle --platform=node --format=esm --outfile=.test/sim.mjs --log-level=warning && node .test/sim.mjs | tail -2 && npx esbuild tests/coaster.test.ts --bundle --platform=node --format=esm --outfile=.test/coaster.mjs --log-level=warning && node .test/coaster.mjs | tail -1 && npx esbuild tests/park.test.ts --bundle --platform=node --format=esm --outfile=.test/park.mjs --log-level=warning && node .test/park.mjs | tail -1 && npx esbuild tests/transit.test.ts --bundle --platform=node --format=esm --outfile=.test/transit.mjs --log-level=warning && node .test/transit.mjs | tail -1
+        run: npx esbuild tests/sim.test.ts --bundle --platform=node --format=esm --outfile=.test/sim.mjs --log-level=warning && node .test/sim.mjs | tail -2 && npx esbuild tests/coaster.test.ts --bundle --platform=node --format=esm --outfile=.test/coaster.mjs --log-level=warning && node .test/coaster.mjs | tail -1 && npx esbuild tests/park.test.ts --bundle --platform=node --format=esm --outfile=.test/park.mjs --log-level=warning && node .test/park.mjs | tail -1 && npx esbuild tests/transit.test.ts --bundle --platform=node --format=esm --outfile=.test/transit.mjs --log-level=warning && node .test/transit.mjs | tail -1 && npx esbuild tests/overlap.test.ts --bundle --platform=node --format=esm --outfile=.test/overlap.mjs --log-level=warning && node .test/overlap.mjs | tail -2
       - run: node build.mjs
       - name: Versionsnummer prüfen
         run: |

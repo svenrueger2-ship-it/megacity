@@ -13,6 +13,8 @@ export interface Car {
   cid: number; model: number; park: number; lane: number; scale: number;
   /** emergency vehicle with blue lights: does not stop at red */
   prio?: boolean;
+  /** waits invisibly at its start until there is room to pull out */
+  hold?: boolean;
 }
 
 class Heap {
@@ -21,6 +23,15 @@ class Heap {
   pop(): number { const a = this.a, p = this.p; const r = a[0]; const lv = a.pop()!, lp = p.pop()!; if (a.length) { a[0] = lv; p[0] = lp; let i = 0; for (;;) { const l = i * 2 + 1, rr = l + 1; let m = i; if (l < a.length && p[l] < p[m]) m = l; if (rr < a.length && p[rr] < p[m]) m = rr; if (m === i) break; [a[i], a[m]] = [a[m], a[i]]; [p[i], p[m]] = [p[m], p[i]]; i = m; } } return r; }
   get size() { return this.a.length; }
 }
+
+/** something on the road other cars must keep distance to (cars, buses, trams) */
+export interface RoadBody { x: number; z: number; yaw: number; len: number; ref: object; pri: number }
+let PRI = 1;
+const PRI_OF = new WeakMap<object, number>();
+export function priOf(o: object): number { let p = PRI_OF.get(o); if (p === undefined) PRI_OF.set(o, p = PRI++); return p; }
+const BUCKET = 16, BN = Math.ceil((N * CELL) / BUCKET);
+/** vehicle length in metres by car model */
+export function carLength(car: Car): number { return car.kind === 1 || car.model === 7 ? 7.2 : car.model >= 10 && car.model <= 11 ? 8.5 : car.model === 4 || car.model === 9 ? 5.4 : 4.5; }
 
 const CAR_COLORS = [0xe9ecef, 0x1f2937, 0xb91c1c, 0x1d4ed8, 0x9ca3af, 0x065f46, 0xf59e0b, 0x6b21a8, 0xf8fafc, 0x374151];
 
@@ -44,6 +55,74 @@ export class Traffic {
   block = new Uint8Array(N * N);
   /** weather speed factor */
   speedFactor = 1;
+  /** buses and trams registered by the transit system (positions of the last frame) */
+  extern: RoadBody[] = [];
+  private bodies: RoadBody[] = [];
+  private grid = new Map<number, RoadBody[]>();
+  private carBody = new Map<Car, RoadBody>();
+
+  /** spatial index of everything driving on roads, rebuilt every update */
+  private index() {
+    this.grid.clear(); this.bodies.length = 0; this.carBody.clear();
+    const add = (b: RoadBody) => {
+      const k = Math.floor(b.x / BUCKET) * BN + Math.floor(b.z / BUCKET);
+      let a = this.grid.get(k); if (!a) this.grid.set(k, a = []);
+      a.push(b); this.bodies.push(b);
+    };
+    for (const car of this.cars) {
+      if (!car.alive || car.hold || (car.park > 0.6) || car.scale < 0.9) continue;
+      const b = { x: car.x, z: car.z, yaw: car.yaw, len: carLength(car), ref: car as object, pri: car.prio ? -priOf(car) : priOf(car) };
+      this.carBody.set(car, b); add(b);
+    }
+    for (const b of this.extern) add(b);
+  }
+  /** put a car that just appeared into the index right away (so the next one sees it) */
+  private addBody(car: Car) {
+    const b = { x: car.x, z: car.z, yaw: car.yaw, len: carLength(car), ref: car as object, pri: car.prio ? -priOf(car) : priOf(car) };
+    this.carBody.set(car, b);
+    const k = Math.floor(b.x / BUCKET) * BN + Math.floor(b.z / BUCKET);
+    let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(b);
+  }
+  /** no other vehicle in the lane around a car's spot (to pull out without driving into somebody) */
+  private roomAt(car: Car): boolean {
+    const bx = Math.floor(car.x / BUCKET), bz = Math.floor(car.z / BUCKET), hx = Math.sin(car.yaw), hz = Math.cos(car.yaw);
+    for (let ix = bx - 1; ix <= bx + 1; ix++) for (let iz = bz - 1; iz <= bz + 1; iz++) {
+      const a = this.grid.get(ix * BN + iz); if (!a) continue;
+      for (const o of a) {
+        if (o.ref === car) continue;
+        const dx = o.x - car.x, dz = o.z - car.z, lat = Math.abs(dx * hz - dz * hx), f = Math.abs(dx * hx + dz * hz);
+        if (lat < 2.4 && f < (carLength(car) + o.len) / 2 + 1.5) return false;
+      }
+    }
+    return true;
+  }
+  /** free distance (metres, bumper to bumper) in front of a vehicle at (x, z) heading yaw.
+   *  Same-lane vehicles ahead count fully; vehicles crossing right in front (junctions) count unless we waited long. */
+  gapAhead(x: number, z: number, yaw: number, len: number, self: object, look = 34, wait = 0): number {
+    const selfPri = (self as Car).prio ? -priOf(self) : priOf(self);
+    const hx = Math.sin(yaw), hz = Math.cos(yaw);
+    let gap = Infinity;
+    const bx = Math.floor(x / BUCKET), bz = Math.floor(z / BUCKET), R = Math.ceil(look / BUCKET);
+    for (let ix = bx - R; ix <= bx + R; ix++) for (let iz = bz - R; iz <= bz + R; iz++) {
+      const a = this.grid.get(ix * BN + iz); if (!a) continue;
+      for (const o of a) {
+        if (o.ref === self) continue;
+        const dx = o.x - x, dz = o.z - z, f = dx * hx + dz * hz;
+        if (f <= 0.01 || f > look + o.len) continue;
+        const lat = Math.abs(dx * hz - dz * hx), hd = Math.cos(o.yaw - yaw);
+        let g = Infinity;
+        if (hd > 0.55 && lat < 1.7) g = f - (len + o.len) / 2;                     // same lane, same direction
+        else if (hd > -0.9 && hd <= 0.55 && lat < 2.6 && f < len / 2 + 5 && wait < 6) {               // crossing in front
+          // if we are just as much in its way, only one of the two waits (fixed priority, emergency vehicles first)
+          const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw), f2 = -dx * ox - dz * oz, lat2 = Math.abs(-dx * oz + dz * ox);
+          const mutual = f2 > 0.01 && lat2 < 2.6 && f2 < o.len / 2 + 5;
+          if (!mutual || o.pri < selfPri) g = f - len / 2 - 1.6;
+        }
+        if (g < gap) gap = g;
+      }
+    }
+    return gap;
+  }
 
   /** traffic lights at junctions */
   signals: Signals;
@@ -146,6 +225,7 @@ export class Traffic {
     this.occ[p[0]]++;
     this.cars.push(car);
     this.place(car);
+    if (!this.roomAt(car)) { car.hold = true; car.scale = 0; } else this.addBody(car);
     return car;
   }
 
@@ -202,6 +282,7 @@ export class Traffic {
       }
       sg.update(dt);
     }
+    this.index();
     let flow = 0, moving = 0;
     for (const car of this.cars) {
       const p = car.path;
@@ -212,6 +293,10 @@ export class Traffic {
         if (car.park > 3) car.scale = Math.max(0, 1 - (car.park - 3) * 2.5);
         if (car.park > 3.4) { car.alive = false; this.onArrive?.(car); continue; }
         this.place(car); continue;
+      }
+      if (car.hold) {
+        if (this.roomAt(car)) { car.hold = false; car.scale = 1; this.addBody(car); }
+        else { car.wait += dt; if (car.wait > 30) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } continue; }
       }
       const r = ROADS[c.road[cur]];
       if (!r || !r.cars) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); continue; } // road was demolished
@@ -232,11 +317,19 @@ export class Traffic {
           if ((st === 2 && car.t < 0.86) || (st === 1 && car.t < 0.6)) { red = true; blocked = true; }
         }
       }
-      const targetV = blocked ? 0 : vmax * (this.occ[cur] > r.capacity ? 0.5 : 1);
+      // keep distance to the vehicle in front (no driving into each other, queues with real gaps)
+      const len = carLength(car);
+      const gap = this.gapAhead(car.x, car.z, car.yaw, len, car, 34, car.wait);
+      let targetV = blocked ? 0 : vmax * (this.occ[cur] > r.capacity ? 0.5 : 1);
+      if (gap < Infinity) targetV = Math.min(targetV, Math.max(0, gap - 1.8) * 1.6);
       car.speed += (targetV - car.speed) * Math.min(1, dt * 2.5);
+      if (gap < 2.2) car.speed = Math.min(car.speed, Math.max(0, gap - 1.0) * 2);
+      const held = !blocked && gap < 4 && car.speed < 0.4;
       if (red) { if (car.wait === 0) sg.stops++; sg.waitSum += dt; }
-      if (blocked) { car.wait += dt; if (car.wait > 25 && !red && !this.block[p[Math.min(p.length - 1, car.k + 1)]]) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } } else car.wait = Math.max(0, car.wait - dt * 2);
-      car.t += car.speed * dt / CELL;
+      if (blocked) { car.wait += dt; if (car.wait > 25 && !red && !this.block[p[Math.min(p.length - 1, car.k + 1)]]) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } }
+      else if (held) { car.wait += dt; if (car.wait > 60) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } }
+      else car.wait = Math.max(0, car.wait - dt * 2);
+      car.t += Math.min(car.speed * dt, Math.max(0, gap - 1.0)) / CELL;
       if (red && car.t > 0.84) { car.t = 0.84; car.speed = 0; }
       while (car.t >= 1) {
         if (car.k >= p.length - 1) { car.t = 0.6; car.park = 0.001; this.occ[cur] = Math.max(0, this.occ[cur] - 1); break; }
@@ -248,6 +341,7 @@ export class Traffic {
       }
       if (!car.alive) continue;
       this.place(car);
+      const cb = this.carBody.get(car); if (cb) { cb.x = car.x; cb.z = car.z; cb.yaw = car.yaw; }
       if (!red) { flow += Math.min(1, car.speed / Math.max(1, vmax)); moving++; } // waiting at a red light is orderly, not a jam
     }
     // remove arrived / stuck cars
