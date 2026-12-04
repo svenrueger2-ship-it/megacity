@@ -140,6 +140,9 @@ export class Game {
     this.cam.t = this.t;
   }
 
+  /** coverage fields are expensive in big cities: demolitions only mark them, the frame loop refreshes once */
+  fieldsDirty = false;
+  private lastDel = 0;
   /** one simulated day (+ autopilot) */
   simDay() { this.sim.day(); this.ai.day(); this.ev.tick(); }
 
@@ -147,6 +150,7 @@ export class Game {
   frame(dtReal: number) {
     if (!this.tv) return;
     this.sc.adapt(dtReal);
+    if (this.fieldsDirty) { this.fieldsDirty = false; this.sim.updateFields(true); }
     const dt = Math.min(0.1, dtReal);
     this.time += dt; this.sc.time = this.time;
     const c = this.c;
@@ -459,10 +463,15 @@ export class Game {
   deleteAtCursor() {
     const p = this.hoverP; if (!p || this.menuMode || this.photo) return;
     const d = this.deletable(p); if (!d) return;
-    this.pushUndo('Entfernen');
+    // rapid presses (or a held key) form one undo step and never queue up heavy work
+    const now = performance.now();
+    if (now - this.lastDel < 70) return;
+    const merge = now - this.lastDel < 900 && this.undoStack[this.undoStack.length - 1]?.label === 'Entfernen';
+    this.lastDel = now;
+    if (!merge) this.pushUndo('Entfernen');
     const msg = d.prop ? this.c.removeProp(d.prop) : this.c.bulldozeCell(p.cx, p.cz);
-    if (!msg) { this.undoStack.pop(); return; }
-    this.traffic.roadsChanged(); this.sim.updateFields(true);
+    if (!msg) { if (!merge) this.undoStack.pop(); return; }
+    this.traffic.roadsChanged(); this.fieldsDirty = true;
     if (this.selected?.kind === 'building' && !this.c.buildings[this.selected.b.id]) this.select(null);
     this.ev.toast(msg, 'info'); this.ev.tick(); audio.sfx('bulldoze');
     this.hover(p);
@@ -471,7 +480,7 @@ export class Game {
   private bulldoze(p: Pick) {
     const i = p.cz * N + p.cx; if (i === this.lastCell) return; this.lastCell = i;
     const r = this.c.bulldozeCell(p.cx, p.cz);
-    if (r) { this.traffic.roadsChanged(); this.sim.updateFields(true); this.ev.tick(); audio.sfx('bulldoze'); }
+    if (r) { this.traffic.roadsChanged(); this.fieldsDirty = true; this.ev.tick(); audio.sfx('bulldoze'); }
   }
   private applyHeld(dt: number) {
     const t = this.tool, p = this.held!;
@@ -504,14 +513,14 @@ export class Game {
   undoStack: { road: Uint8Array; zone: Uint8Array; bld: Int32Array; buildings: string; props: string; trees: Uint8Array; h: Float32Array; money: number; owned: Uint8Array; tunnelH: Float32Array; nextProp: number; lz: string; tr: string; label: string }[] = [];
   pushUndo(label: string) {
     const c = this.c, t = this.t;
-    this.undoStack.push({ road: c.road.slice(), zone: c.zone.slice(), bld: c.bld.slice(), buildings: JSON.stringify(c.buildings), props: JSON.stringify(c.props), trees: t.trees.slice(), h: t.h.slice(), money: c.money, owned: c.owned.slice(), tunnelH: c.tunnelH.slice(), nextProp: c.nextProp, lz: JSON.stringify(c.lz.toJSON()), tr: JSON.stringify(c.tr.toJSON()), label });
+    this.undoStack.push({ road: c.road.slice(), zone: c.zone.slice(), bld: c.bld.slice(), buildings: JSON.stringify(c.buildings, (k, v) => (k === 'why' ? undefined : v)), props: JSON.stringify(c.props), trees: t.trees.slice(), h: t.h.slice(), money: c.money, owned: c.owned.slice(), tunnelH: c.tunnelH.slice(), nextProp: c.nextProp, lz: JSON.stringify(c.lz.toJSON()), tr: JSON.stringify(c.tr.toJSON()), label });
     if (this.undoStack.length > 12) this.undoStack.shift();
   }
   undo() {
     const s = this.undoStack.pop();
     if (!s) { this.ev.toast('Nichts zum Rückgängigmachen', 'info'); return; }
     const c = this.c, t = this.t;
-    c.road.set(s.road); c.zone.set(s.zone); c.bld.set(s.bld); c.buildings = JSON.parse(s.buildings); c.props = JSON.parse(s.props); c.nextProp = s.nextProp;
+    c.road.set(s.road); c.zone.set(s.zone); c.bld.set(s.bld); c.buildings = JSON.parse(s.buildings); for (const b of c.buildings) if (b && !b.why) b.why = []; c.props = JSON.parse(s.props); c.nextProp = s.nextProp;
     t.trees.set(s.trees); t.h.set(s.h); c.owned.set(s.owned); c.tunnelH.set(s.tunnelH); c.lz.load(JSON.parse(s.lz)); c.tr.load(JSON.parse(s.tr));
     if (!c.sandbox) c.money = s.money;
     c.roadsVersion++; c.zonesVersion++; c.buildVersion++; c.propsVersion++; c.plotsVersion++;

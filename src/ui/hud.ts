@@ -531,7 +531,9 @@ export class Hud {
   }
   private menuHtml(): string {
     const q = this.g.sc.quality;
+    const touch = document.body.classList.contains('touch');
     return `<div class="col">
+      <div class="mquick">${([['simulate', 'cloudsun', 'Simulation'], ['ai', 'bot', 'KI-Zentrale'], ['policies', 'policy', 'Verordnungen'], ['milestones', 'trophy', 'Meilensteine'], ['stats', 'chart', 'Statistik'], ['budget', 'money', 'Budget']] as [string, string, string][]).map(([p, ic, n]) => `<button data-go="${p}">${icon(ic, 20)}<span>${n}</span></button>`).join('')}</div>
       <button class="btn" data-m="save">${icon('save', 16)} Speichern</button>
       <button class="btn" data-m="load">${icon('update', 16)} Laden</button>
       <button class="btn" data-m="main">${icon('home', 16)} Hauptmenü (speichert automatisch)</button>
@@ -541,6 +543,7 @@ export class Hud {
       <h3>Sound</h3>
       <div class="slider"><span>Musik</span><input type="range" min="0" max="100" value="${Math.round(audio.musicVol * 100)}" id="vmus"><b>${Math.round(audio.musicVol * 100)} %</b></div>
       <div class="slider"><span>Effekte</span><input type="range" min="0" max="100" value="${Math.round(audio.sfxVol * 100)}" id="vsfx"><b>${Math.round(audio.sfxVol * 100)} %</b></div>
+      ${touch ? `<label class="toggle"><input type="checkbox" id="haptic" ${audio.haptic ? 'checked' : ''}> Vibration beim Bauen</label>` : ''}
       <label class="toggle"><input type="checkbox" id="autores" ${this.g.sc.autoRes ? 'checked' : ''}> Automatische Auflösung (hält das Spiel flüssig)</label>
       <h3>Stadt</h3><div class="slider"><span>Name</span><input type="text" id="cityname" value="${this.g.c.name.replace(/"/g, '&quot;')}" maxlength="28"></div>
       <button class="btn" data-m="wishes">${icon('heart', 16)} Fan-Wünsche & Roadmap</button>
@@ -575,6 +578,8 @@ export class Hud {
       const ab = $<HTMLInputElement>('#ai-buy', el); if (ab) ab.onchange = () => { c.ai.buy = ab.checked; };
       el.querySelectorAll<HTMLButtonElement>('[data-sig]').forEach((b) => b.onclick = () => { c.signalMode = +b.dataset.sig!; audio.sfx('click'); this.toast(`Ampeln: ${SIGNAL_MODES[c.signalMode]}`, 'info'); this.renderPanel(); });
     }
+    el.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => b.onclick = () => { audio.sfx('click'); this.openPanel(b.dataset.go!); });
+    const hp = $<HTMLInputElement>('#haptic', el); if (hp) hp.onchange = () => { audio.haptic = hp.checked; saveSetting('haptic', hp.checked); if (hp.checked) audio.sfx('build'); };
     const ar = $<HTMLInputElement>('#autores', el); if (ar) ar.onchange = () => { g.sc.autoRes = ar.checked; if (!ar.checked) g.sc.renderer.setPixelRatio(g.sc.prMax); saveSetting('autoRes', ar.checked); };
     if (this.panel === 'lines') this.tu.bindLines(el);
     this.tu.bindStop(el);

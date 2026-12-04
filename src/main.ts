@@ -224,6 +224,7 @@ document.addEventListener('visibilitychange', () => { if (audio.ctx) { if (docum
 (async () => {
   const mv = await loadSetting<number>('musicVol'), sv = await loadSetting<number>('sfxVol');
   if (mv !== undefined) audio.musicVol = mv; if (sv !== undefined) audio.sfxVol = sv;
+  const hp = await loadSetting<boolean>('haptic'); if (hp !== undefined) audio.haptic = hp;
   const q = await loadSetting<Quality>('quality');
   const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
   const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;

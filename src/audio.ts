@@ -124,7 +124,15 @@ export class Audio {
   private snap(t: number) { this.noiseHit(t, 'bandpass', 1800, 0.06, 0.12, this.musicBus); }
 
   // ------------------------------------------------------------------ effects
+  /** short vibration on phones when building (can be switched off in the menu) */
+  haptic = true;
+  private buzz(kind: Sfx) {
+    if (!this.haptic || !document.body.classList.contains('touch')) return;
+    const v = ({ place: 10, build: 18, road: 12, zone: 8, bulldoze: 25, error: [25, 50, 25], chime: [10, 40, 10] } as Partial<Record<Sfx, number | number[]>>)[kind];
+    if (v !== undefined) try { navigator.vibrate?.(v); } catch { /* not supported */ }
+  }
   sfx(kind: Sfx) {
+    this.buzz(kind);
     const ctx = this.ctx; if (!ctx || ctx.state !== 'running' || this.sfxVol <= 0.001) return;
     const t = ctx.currentTime + 0.01;
     const tone = (f: number, at: number, dur: number, type: OscillatorType = 'sine', vol = 0.25, slide = 0) => {
