@@ -181,6 +181,23 @@ export class AiBuilder {
       cands.push({ i, j, s: Math.hypot(i - ci, j - cj) * 2 + s * 0.6 - road / p.length * 2 + c.rng.next() * 1.5 });
     }
     cands.sort((p, q) => p.s - q.s);
+    // nothing touches the network (e.g. the player's roads lie off the AI grid or were torn down):
+    // take a free block nearby and lay a connecting street to it
+    if (!cands.length && anyRoad) {
+      const loose: { i: number; j: number; s: number }[] = [];
+      for (let j = cj - 8; j <= cj + 8; j++) for (let i = ci - 8; i <= ci + 8; i++) {
+        if (a.bad.includes(j * 64 + i)) continue;
+        const x0 = a.ox + i * B, z0 = a.oz + j * B;
+        if (this.blockScore(x0, z0) < 0) continue;
+        let free = true; for (const [x, z] of this.perimeter(x0, z0)) if (c.road[z * N + x] || c.bld[z * N + x] >= 0) { free = false; break; }
+        if (free) loose.push({ i, j, s: Math.hypot(i - ci, j - cj) + c.rng.next() });
+      }
+      loose.sort((p, q) => p.s - q.s);
+      for (const { i, j } of loose.slice(0, 4)) {
+        const x0 = a.ox + i * B, z0 = a.oz + j * B;
+        if (this.link(this.perimeter(x0, z0).map(([x, z]) => z * N + x))) { cands.push({ i, j, s: 0 }); break; }
+      }
+    }
     this.stuck = cands.length === 0;
     if (this.stuck) this.status = c.sandbox ? 'Kein Platz mehr für neue Viertel' : 'Kein Platz mehr auf deinen Grundstücken';
     for (const { i, j } of cands.slice(0, 6)) {
@@ -487,6 +504,30 @@ export class AiBuilder {
     if (!cells.length) return true;
     const p = c.roadPlan(cells, Road.Street);
     if (!p.ok || !this.afford(p.cost + c.price(s.cost))) return false;
+    c.buildRoad(cells, Road.Street);
+    return true;
+  }
+  /** shortest free street (max 30 cells) from any of the start cells to the car network */
+  private link(starts: number[]): boolean {
+    const c = this.c, prev = new Int32Array(N * N).fill(-2), dist = new Uint8Array(N * N), q: number[] = [];
+    for (const i of starts) { if (prev[i] !== -2 || !this.roadable(i % N, (i / N) | 0)) continue; prev[i] = -1; q.push(i); }
+    let goal = -1;
+    for (let h = 0; h < q.length && goal < 0; h++) {
+      const i = q[h], cx = i % N, cz = (i / N) | 0;
+      if (dist[i] >= 30) continue;
+      for (const [ddx, ddz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + ddx, nz = cz + ddz; if (!c.inside(nx, nz)) continue;
+        const j = nz * N + nx; if (prev[j] !== -2) continue;
+        if (c.isCarRoad(nx, nz) && ROADS[c.road[j]].zoneable) { prev[j] = i; goal = j; break; }
+        if (!this.roadable(nx, nz)) continue;
+        prev[j] = i; dist[j] = dist[i] + 1; q.push(j);
+      }
+    }
+    if (goal < 0) return false;
+    const cells: [number, number][] = [];
+    for (let i = prev[goal]; i >= 0; i = prev[i]) cells.push([i % N, (i / N) | 0]);
+    const p = c.roadPlan(cells, Road.Street);
+    if (!p.ok || !this.afford(p.cost + 3000)) return false;
     c.buildRoad(cells, Road.Street);
     return true;
   }

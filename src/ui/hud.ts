@@ -44,7 +44,7 @@ export class Hud {
   private toastBox: HTMLElement;
   private lastNotice = 0;
   private brush = 3;
-  private liveAcc = 0; private wxVer = -1;
+  private liveAcc = 0; private wxVer = '';
   onMainMenu: () => void = () => {};
   private leaving = false;
 
@@ -110,9 +110,12 @@ export class Hud {
     r.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) => b.onclick = () => this.openPanel(this.panel === b.dataset.p ? '' : b.dataset.p!));
     r.querySelectorAll<HTMLButtonElement>('[data-cat]').forEach((b) => b.onclick = () => {
       const c = b.dataset.cat as Cat | 'bulldoze' | 'plots';
+      if ((c === 'bulldoze' || c === 'plots') && this.panel && innerWidth <= 1100) { if (this.panel === 'inspect') g.select(null); else this.openPanel(''); }
       if (c === 'plots') { this.cat = ''; if (g.c.sandbox) { this.toast('Sandbox: alle Grundstücke gehören dir bereits', 'info'); return; } g.setTool(g.tool.kind === 'plots' ? { kind: 'inspect' } : { kind: 'plots' }); this.renderTray(); return; }
       if (c === 'bulldoze') { this.cat = ''; g.setTool(g.tool.kind === 'bulldoze' ? { kind: 'inspect' } : { kind: 'bulldoze' }); this.renderTray(); return; }
       this.cat = this.cat === c ? '' : c;
+      // phones / small windows: the tray would be hidden behind an open panel
+      if (this.cat && this.panel && innerWidth <= 1100) { if (this.panel === 'inspect') g.select(null); else this.openPanel(''); }
       if (!this.cat) { g.setTool({ kind: 'inspect' }); g.setInfo(''); }
       if (this.cat !== 'info' && g.info) g.setInfo('');
       this.renderTray();
@@ -216,7 +219,11 @@ export class Hud {
     this.pu.bindTray(tray); this.tu.bindTray(tray);
   }
 
-  setHint(text: string, ok: boolean) { const e = $('#hint', this.root); e.textContent = text; e.className = 'hint' + (text ? ' show' : '') + (ok ? '' : ' bad'); }
+  setHint(text: string, ok: boolean) {
+    const e = $('#hint', this.root), tr = $('#tray', this.root);
+    // always float just above the build tray (its height changes with the category and screen size)
+    if (text && tr) { const r = tr.getBoundingClientRect(); e.style.bottom = r.height > 0 && getComputedStyle(tr).display !== 'none' ? `${Math.round(innerHeight - r.top + 8)}px` : ''; }
+    e.textContent = text; e.className = 'hint' + (text ? ' show' : '') + (ok ? '' : ' bad'); }
 
   // ------------------------------------------------------------------ top bar refresh (every sim day)
   refresh() {
@@ -256,7 +263,7 @@ export class Hud {
     const c = this.g.c;
     const hh = Math.floor(c.tod), mm = Math.floor((c.tod - hh) * 60);
     if (this.panel === 'inspect' && (this.g.selected?.kind === 'guest' || this.g.selected?.kind === 'animal') && (this.liveAcc += 1 / 60) > 1) { this.liveAcc = 0; this.renderPanel(); }
-    { const wx = this.g.c.wx; if (this.wxVer !== wx.version + wx.cur.temp) { this.wxVer = wx.version + wx.cur.temp; $('#s-wx', this.root).innerHTML = icon(WEATHER[wx.cur.type].svg, 24); $('#s-temp', this.root).textContent = wx.cur.temp + ' °C'; $('#s-wxn', this.root).textContent = WEATHER[wx.cur.type].name; } }
+    { const wx = this.g.c.wx; const wk = `${wx.version}|${wx.cur.temp}|${wx.cur.type}`; if (this.wxVer !== wk) { this.wxVer = wk; $('#s-wx', this.root).innerHTML = icon(WEATHER[wx.cur.type].svg, 24); $('#s-temp', this.root).textContent = wx.cur.temp + ' °C'; $('#s-wxn', this.root).textContent = WEATHER[wx.cur.type].name; } }
     $('#s-time', this.root).textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${SEASONS[c.season]}`;
   }
 
@@ -276,12 +283,13 @@ export class Hud {
 
   // ------------------------------------------------------------------ panels
   openPanel(p: string) {
+    if (p !== this.panel) { const el = $('#panel', this.root); if (el) el.scrollTop = 0; }
     this.panel = p;
     if (p !== 'inspect' && this.g.selected) this.g.select(null);
     this.renderPanel();
   }
   select(s: Selection | null) {
-    if (s) { this.panel = 'inspect'; this.renderPanel(); }
+    if (s) { if (this.panel !== 'inspect') { const el = $('#panel', this.root); if (el) el.scrollTop = 0; } this.panel = 'inspect'; this.renderPanel(); }
     else if (this.panel === 'inspect') { this.panel = ''; this.renderPanel(); }
   }
   renderPanel() {

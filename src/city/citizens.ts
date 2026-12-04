@@ -100,7 +100,7 @@ export class Citizens {
       car: kind === 'kid' ? -1 : r.chance(kind === 'senior' ? 0.45 : 0.72) ? (r.chance(0.04) ? 6 : r.int(0, 5)) : -1,
       color: r.pick(CAR_COLS), shirt: r.pick(SHIRTS), agent: null, arriveAt: 0, log: [],
     };
-    if (kind === 'worker') this.assignJob(ci, jobs);
+    if (kind === 'worker' && jobs.length) this.assignJob(ci, jobs);
     ci.nextAct = this.clock + r.next() * 2;
     this.list.set(ci.id, ci);
   }

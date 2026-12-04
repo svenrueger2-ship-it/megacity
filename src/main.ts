@@ -152,7 +152,7 @@ function newGameForm(el: HTMLElement) {
     <div class="field row"><span>Karten-Seed</span><input id="ng-seed" value="${seed}" inputmode="numeric"><button class="chip" id="ng-dice">${icon('dice', 16)} Zufall</button><button class="chip" id="ng-prev">${icon('camera', 16)} Vorschau</button></div>
     <button class="btn big" id="ng-go">${icon('play', 18)} Stadt gründen</button>
   </div>`;
-  const pick = (sel: string, attr: string, cb: (v: string) => void) => el.querySelectorAll<HTMLButtonElement>(sel).forEach((b) => b.onclick = () => { el.querySelectorAll(sel).forEach((x) => x.classList.toggle('on', x === b)); cb(b.getAttribute(attr)!); preview(); });
+  const pick = (sel: string, attr: string, cb: (v: string) => void) => el.querySelectorAll<HTMLButtonElement>(sel).forEach((b) => b.onclick = () => { el.querySelectorAll(sel).forEach((x) => x.classList.toggle('on', x === b)); cb(b.getAttribute(attr)!); b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); preview(); });
   const preview = () => { seed = parseInt((document.getElementById('ng-seed') as HTMLInputElement).value) || 1; game.newWorld(seed, preset, { name: 'Vorschau', mode: 'sandbox' }); game.c.day = 150; game.cam.pitch = 0.5; game.cam.dist = 1300; game.cam.snap(); };
   pick('[data-mode]', 'data-mode', (v) => { mode = v as 'karriere'; });
   pick('[data-preset]', 'data-preset', (v) => { preset = v as MapPreset; });
