@@ -3,6 +3,7 @@
 
 import { SIGNAL_MODES } from '../city/signals';
 import { DENS_NAMES } from '../city/life';
+import type { Building } from '../city/city';
 import { Game, Tool, Selection } from '../game/game';
 import { icon } from './icons';
 import { ROADS, ZONE_NAMES, ZONE_COLORS, N, CELL, Zone } from '../config';
@@ -349,6 +350,7 @@ export class Hud {
         <div class="kv"><span>Wasser</span><b class="${b.watered ? 'pos' : 'neg'}">${b.watered ? 'versorgt' : 'fehlt'}</b></div>
         <div class="kv"><span>Grundstückswert</span><b>${Math.round(f.land[i])}</b></div>
         <div class="kv"><span>Zufriedenheit</span><b>${Math.round(b.happy)} %</b></div>
+        ${this.towerKv(b, i)}
         <div class="kv"><span>Müll</span><b class="${(b.garbage || 0) > 60 ? 'neg' : 'pos'}">${(b.garbage || 0) > 60 ? 'wird nicht abgeholt' : hasSvc('garbage') ? 'wird abgeholt' : 'noch kein Bedarf'}</b></div>
         <div class="kv"><span>Abwasser</span><b class="${b.sewered === false ? 'neg' : 'pos'}">${b.sewered === false ? 'läuft über – Kläranlage fehlt' : hasSvc('sewage') ? 'wird geklärt' : 'noch kein Bedarf'}</b></div>
         ${needs}
@@ -464,6 +466,14 @@ export class Hud {
       <p class="muted small">Ampeln stehen an allen Kreuzungen und an Einmündungen von Alleen. <b>KI-Ampeln</b> zählen die wartenden und heranfahrenden Autos und geben der vollen Richtung Grün – an leeren Kreuzungen muss niemand warten.</p>
       <div class="trow wrap">${SIGNAL_MODES.map((n, k) => chip('data-sig', k, n, c.signalMode === k)).join('')}</div>
       <div class="grid2" style="margin-top:8px"><div class="tile"><small>Ampelkreuzungen</small><b id="sig-n">${this.g.traffic.signals.list.length}</b></div><div class="tile"><small>Ø Wartezeit an Rot</small><b id="sig-w">${this.sigWait()}</b></div></div>`;
+  }
+  private towerKv(b: Building, i: number): string {
+    if (b.type !== Zone.Res && b.type !== Zone.Com && b.type !== Zone.Office) return '';
+    const sim = this.g.sim, nt = sim.towers[i] - (b.level >= 3 ? 1 : 0), land = this.g.sim.f.land[i];
+    if (b.level >= 3) return `<div class="kv"><span>Hochhaus</span><b class="pos">ja${nt > 0 ? ` · ${nt} weitere in der Nähe` : ''}</b></div>`;
+    if (b.level < 2) return '';
+    const txt = this.g.c.policy('height') ? 'Höhenbegrenzung aktiv' : sim.towerN >= sim.towerMax ? `Limit erreicht (${sim.towerN}/${sim.towerMax})` : land < (nt > 0 ? 55 : 68) ? `Lage zu schlecht (Wert ${Math.round(land)}/${nt > 0 ? 55 : 68})` : nt > 0 ? `gute Chance – ${nt} Hochhaus${nt > 1 ? 'häuser' : ''} nebenan` : 'möglich, aber selten (erstes im Viertel)';
+    return `<div class="kv"><span>Hochhaus</span><b>${txt}</b></div>`;
   }
   private sigWait(): string { const w = this.g.traffic.signals.avgWait; return this.g.c.signalMode === 0 ? '–' : w > 0 ? `${w.toFixed(1)} s` : 'noch keine'; }
   private aiStatus(): string { const g = this.g, a = g.c.ai; return !a.on ? '' : g.ai.status ? `⏳ ${g.ai.status}` : '🔨 Baut gerade …'; }

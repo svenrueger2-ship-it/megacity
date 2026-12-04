@@ -449,7 +449,7 @@ export class Traffic {
         const nx = p[car.k + 1], nr = ROADS[c.road[nx]];
         if (!nr || !nr.cars) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); continue; }
         // queue when the next cell is full – but never wait forever (prevents gridlock at junctions)
-        if ((this.occ[nx] >= nr.capacity && car.wait < 4) || this.block[nx]) blocked = true;
+        if ((this.occ[nx] >= nr.capacity && car.wait < (car.prio ? 0.8 : 4)) || this.block[nx]) blocked = true;
         // junction ahead: enter only if no crossing or turning traffic is inside (no crashes in the middle)
         if (!blocked && !committed && this.junc[nx] && car.wait < 25) {
           const exit = p[Math.min(p.length - 1, car.k + 2)];
@@ -474,7 +474,7 @@ export class Traffic {
       if (gap < 2.2) car.speed = Math.min(car.speed, Math.max(0, gap - 1.0) * 2);
       const held = !blocked && gap < 4 && car.speed < 0.4;
       if (red) { if (car.wait === 0) sg.stops++; sg.waitSum += dt; }
-      if (blocked) { car.wait += dt; if (car.wait > 25 && !red && !this.block[p[Math.min(p.length - 1, car.k + 1)]]) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } }
+      if (blocked) { car.wait += dt; if (car.wait > 25 && !red && !car.prio && !this.block[p[Math.min(p.length - 1, car.k + 1)]]) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } }
       else if (held) { car.wait += dt; if (car.wait > 60) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } }
       else car.wait = Math.max(0, car.wait - dt * 2);
       car.t += Math.min(car.speed * dt, Math.max(0, gap - 1.0)) / CELL;

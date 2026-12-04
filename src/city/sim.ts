@@ -19,10 +19,33 @@ export class Fields {
 
 const FIELD_OF: Record<string, keyof Fields> = { police: 'police', fire: 'fire', health: 'health', school: 'school', park: 'park', highschool: 'highschool', university: 'university', garbage: 'garbage', island: 'park' };
 const CLASS_TAX = [0.75, 1.0, 1.6];
+const TOWER_TYPES: number[] = [Zone.Res, Zone.Com, Zone.Office];
+export const TOWER_R = 5;
 
 export class Sim {
   f = new Fields();
+  /** high-rises (level 3 homes, shops, offices) within TOWER_R cells of each cell */
+  towers = new Uint8Array(N * N);
+  /** number of high-rises and the current limit (only some buildings may become one) */
+  towerN = 0; towerMax = 0;
   constructor(public c: City) {}
+
+  /** rebuild the high-rise neighbourhood map */
+  countTowers() {
+    const c = this.c, T = this.towers; T.fill(0);
+    let n = 0, zones = 0;
+    for (const b of c.buildings) {
+      if (!b || b.kind !== 'zone' || b.abandoned || !TOWER_TYPES.includes(b.type)) continue;
+      zones++;
+      if (b.level < 3) continue;
+      n++;
+      const cx = b.x + (b.w >> 1), cz = b.z + (b.d >> 1);
+      for (let z = Math.max(0, cz - TOWER_R); z <= Math.min(N - 1, cz + TOWER_R); z++) for (let x = Math.max(0, cx - TOWER_R); x <= Math.min(N - 1, cx + TOWER_R); x++) { const i = z * N + x; if (T[i] < 255) T[i]++; }
+    }
+    this.towerN = n;
+    // about every 8th building at most (a little more in big cities)
+    this.towerMax = Math.max(2, Math.round(zones * Math.min(0.16, 0.08 + c.st.pop / 400000)));
+  }
 
   /** coverage/pollution/land value fields – rebuilt when buildings changed (at most every 2 days) */
   /** tourism multiplier from outside connections (road, rail, sea, air) */
@@ -205,6 +228,7 @@ export class Sim {
     const flowPen = st.trafficFlow < 60 ? (60 - st.trafficFlow) / 3 : 0;
     const edu = [0, 0, 0, 0], classes = [0, 0, 0], needSum = new Array(8).fill(0);
     const healthPolicy = (c.policy('health') ? 6 : 0) - (wx.hasEvent('flu') ? 12 : 0);
+    this.countTowers();
     for (const b of c.buildings) {
       if (!b || b.kind !== 'zone') continue;
       const i = (b.z + (b.d >> 1)) * N + b.x + (b.w >> 1);
@@ -251,6 +275,8 @@ export class Sim {
         if (b.type === Zone.Office && eduHigh < 0.25 && pop > 300) add('Zu wenig Akademiker', -(0.25 - eduHigh) * 50);
         if (b.type === Zone.Leisure) add('Touristen', Math.min(12, tourists / 400));
       }
+      // skyline bonus: high-rises nearby bring prestige, views and passers-by
+      if (TOWER_TYPES.includes(b.type)) { const nt = this.towers[i] - (b.level >= 3 ? 1 : 0); if (nt > 0) add(res ? 'Hochhaus in der Nähe (Prestige)' : 'Hochhaus in der Nähe (Kundschaft)', Math.min(8, 3 + nt * 1.5)); }
       if (!b.powered) { add('Kein Strom', -25); powerShort++; }
       if (!b.watered) { add('Kein Wasser', -25); waterShort++; }
       if (b.sewered === false) { add('Abwasser läuft über', -15); sewShort++; }
@@ -283,8 +309,15 @@ export class Sim {
         const needSchool = res && b.level === 2 && f.school[i] < 0.4;
         const needFire = b.level === 2 && f.fire[i] < 0.4;
         const needEdu = b.type === Zone.Office && b.level === 2 && (b.edu ?? 0) < 1.5 && f.highschool[i] < 0.3;
-        if (b.happy >= needH && f.land[i] >= needL && !needSchool && !needFire && !needEdu && b.occ >= b.cap * 0.8 && c.rng.chance(0.03)) {
+        // high-rise (level 3): only some buildings – a limited number, a good spot, and much likelier next to other high-rises
+        let p = 0.03;
+        if (b.level === 2 && TOWER_TYPES.includes(b.type)) {
+          const nt = this.towers[i];
+          p = this.towerN >= this.towerMax || f.land[i] < (nt > 0 ? 55 : 68) ? 0 : nt > 0 ? 0.012 + Math.min(4, nt) * 0.008 : 0.0025;
+        }
+        if (p > 0 && b.happy >= needH && f.land[i] >= needL && !needSchool && !needFire && !needEdu && b.occ >= b.cap * 0.8 && c.rng.chance(p)) {
           b.level++; b.cap = ZONE_CAP[b.type][b.level]; b.variant = c.rng.int(0, 7); c.buildVersion++;
+          if (b.level === 3 && TOWER_TYPES.includes(b.type)) { this.towerN++; const cx = b.x + (b.w >> 1), cz = b.z + (b.d >> 1); for (let z = Math.max(0, cz - TOWER_R); z <= Math.min(N - 1, cz + TOWER_R); z++) for (let x = Math.max(0, cx - TOWER_R); x <= Math.min(N - 1, cx + TOWER_R); x++) this.towers[z * N + x]++; }
         }
       }
       // move in / out

@@ -559,7 +559,7 @@ export class CityLife {
         const crew = m === M_FIRE ? 3 : 2, col = m === M_POLICE ? 0x1e3a8a : m === M_FIRE ? 0x1f2937 : 0xf8fafc;
         for (let k = 0; k < crew; k++) { const px = car.x + fz * 2.6 + fx * (k * 1.1 - 1), pz = car.z - fx * 2.6 + fz * (k * 1.1 - 1); s.people.push({ x: px, y: this.h(px, pz), z: pz, yaw: Math.atan2(-fz, fx), shirt: col, scale: 1 }); }
         s.phase = 1; s.t = 0; s.dur = s.type === 'accident' ? 22 : s.type === 'fire' ? 26 : 16;
-      } else if (!car || !car.alive) { if (s.t > s.dur || !car) { s.phase = 1; s.t = 0; s.dur = Math.min(s.dur, 30); } }
+      } else if (!car || !car.alive) { s.phase = 1; s.t = 0; s.dur = Math.min(s.dur, 25); } // no car / car gone: the people sort it out themselves
       else if (s.t > 90) { s.phase = 1; s.t = 0; s.dur = 1; } // stuck in traffic for too long
       return;
     }

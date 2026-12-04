@@ -4,6 +4,17 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
+    version: '0.7.1', date: '04.12.2026', title: 'Hochhäuser mit Skyline-Bonus',
+    items: [
+      'Hochhäuser sind jetzt etwas Besonderes: Nur ein Teil der Wohnhäuser, Geschäfte und Büros erreicht die höchste Stufe – höchstens etwa jedes 8. Gebäude (in Großstädten etwas mehr)',
+      'Skyline-Effekt: Neben einem Hochhaus ist die Chance auf ein weiteres Hochhaus viel höher (und es reicht ein geringerer Grundstückswert) – so wachsen echte Hochhausviertel statt verstreuter Türme. Das erste Hochhaus eines Viertels braucht eine sehr gute Lage und etwas Glück',
+      'Bonus: Gebäude in der Nähe eines Hochhauses sind zufriedener – Wohnhäuser durch Prestige und Aussicht, Geschäfte und Büros durch mehr Kundschaft (+4 bis +8, je nach Anzahl der Hochhäuser)',
+      'Gebäude-Info zeigt jetzt, ob ein Haus zum Hochhaus werden kann und warum nicht (Limit erreicht, Lage zu schlecht, gute Chance dank Hochhaus nebenan …)',
+      'Stadtleben: Polizei und Rettungsdienst blieben manchmal im Stau stecken, den der Unfall selbst verursacht hatte, und der Unfall wurde nie geräumt – Einsatzfahrzeuge drängeln sich jetzt durch',
+      'Hinweis: Bestehende Hochhäuser in alten Spielständen bleiben erhalten, neue entstehen erst wieder unter dem Limit',
+    ],
+  },
+  {
     version: '0.7.3', date: '04.12.2026', title: 'Raus aus dem Haus, rein ins Haus',
     items: [
       'Autos tauchen nicht mehr einfach auf der Straße auf: Sie fahren aus der Einfahrt bzw. Garage des Gebäudes heraus und warten drinnen, bis auf der Straße Platz ist',

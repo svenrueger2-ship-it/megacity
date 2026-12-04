@@ -35,7 +35,7 @@ const acc = life.scenes.find((s) => s.type === 'accident')!;
 const cell = acc.cell, before = g.traffic.occ[cell];
 step(30 * 200);
 console.log('nach 200 s: Szenen', life.scenes.map((s) => s.type + ':' + s.phase).join(',') || 'keine', 'Neuigkeiten', life.news.map((n) => n.text).slice(0, 4).join(' | '));
-if (life.scenes.some((s) => s.type === 'accident')) throw new Error('FEHLER: Unfall wird nicht aufgelöst');
+if (life.scenes.includes(acc)) throw new Error('FEHLER: Unfall wird nicht aufgelöst');
 if (g.traffic.occ[cell] > before) throw new Error('FEHLER: Unfallstelle bleibt blockiert');
 let chats = 0; for (const p of life.peds) if (p.state === 2) chats++;
 console.log('plaudern gerade', chats);
