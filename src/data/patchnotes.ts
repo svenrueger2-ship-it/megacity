@@ -4,7 +4,7 @@ export interface Patch { version: string; date: string; title: string; items: st
 
 export const PATCHNOTES: Patch[] = [
   {
-    version: '0.7.1', date: '04.12.2026', title: 'Hochhäuser mit Skyline-Bonus',
+    version: '0.7.4', date: '04.12.2026', title: 'Hochhäuser mit Skyline-Bonus',
     items: [
       'Hochhäuser sind jetzt etwas Besonderes: Nur ein Teil der Wohnhäuser, Geschäfte und Büros erreicht die höchste Stufe – höchstens etwa jedes 8. Gebäude (in Großstädten etwas mehr)',
       'Skyline-Effekt: Neben einem Hochhaus ist die Chance auf ein weiteres Hochhaus viel höher (und es reicht ein geringerer Grundstückswert) – so wachsen echte Hochhausviertel statt verstreuter Türme. Das erste Hochhaus eines Viertels braucht eine sehr gute Lage und etwas Glück',

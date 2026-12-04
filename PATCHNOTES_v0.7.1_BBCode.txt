@@ -1,15 +1,14 @@
-[size=6][b]MEGACITY v0.7.1 – Hochhäuser mit Skyline-Bonus[/b][/size]
+[size=6][b]MEGACITY v0.7.1 – Verkehr: Abstand halten[/b][/size]
 [i]04.12.2026[/i]
 
-[size=5][b]Neu & behoben[/b][/size]
+[size=5][b]Behoben[/b][/size]
 [list]
-[*]Hochhäuser sind jetzt etwas Besonderes: Nur ein Teil der Wohnhäuser, Geschäfte und Büros erreicht die höchste Stufe – höchstens etwa jedes 8. Gebäude (in Großstädten etwas mehr)
-[*]Skyline-Effekt: Neben einem Hochhaus ist die Chance auf ein weiteres Hochhaus viel höher (und es reicht ein geringerer Grundstückswert) – so wachsen echte Hochhausviertel statt verstreuter Türme. Das erste Hochhaus eines Viertels braucht eine sehr gute Lage und etwas Glück
-[*]Bonus: Gebäude in der Nähe eines Hochhauses sind zufriedener – Wohnhäuser durch Prestige und Aussicht, Geschäfte und Büros durch mehr Kundschaft (+4 bis +8, je nach Anzahl der Hochhäuser)
-[*]Gebäude-Info zeigt jetzt, ob ein Haus zum Hochhaus werden kann und warum nicht (Limit erreicht, Lage zu schlecht, gute Chance dank Hochhaus nebenan …)
-[*]Stadtleben: Polizei und Rettungsdienst blieben manchmal im Stau stecken, den der Unfall selbst verursacht hatte, und der Unfall wurde nie geräumt – Einsatzfahrzeuge drängeln sich jetzt durch
-[*]Hinweis: Bestehende Hochhäuser in alten Spielständen bleiben erhalten, neue entstehen erst wieder unter dem Limit
+[*]Autos fahren und stehen nicht mehr ineinander: Jedes Fahrzeug hält jetzt Abstand zum Vordermann, bremst rechtzeitig und reiht sich mit Lücke in Staus und an Ampeln ein
+[*]Kreuzungen: Abbiegende und querende Fahrzeuge warten aufeinander – mit fester Vorfahrt, damit sich niemand gegenseitig blockiert; Einsatzfahrzeuge haben Vorrang
+[*]Busse und Straßenbahnen halten ebenfalls Abstand, und Autos fahren nicht mehr in haltende Busse
+[*]Neue Autos fahren erst los, wenn am Straßenrand Platz ist (kein Auftauchen mitten in einem anderen Auto)
+[*]Neuer automatischer Test: prüft bei jedem Update, dass keine Fahrzeuge ineinander fahren
 [/list]
 
 [size=5][b]Hinweis[/b][/size]
-Kommt automatisch per Live-Update – keine Neuinstallation nötig. Windows-App und APK gibt es frisch gebaut im Release „live“.
+Kommt automatisch per Live-Update.
