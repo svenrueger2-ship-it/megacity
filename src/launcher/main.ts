@@ -3,6 +3,7 @@
 
 import { PATCHNOTES, FAN_WISHES, GAME_VERSION } from '../data/patchnotes';
 import { icon } from '../ui/icons';
+import { audio } from '../audio';
 // @ts-ignore – bundled as data URL by esbuild
 import hero from './hero.jpg';
 
@@ -14,12 +15,12 @@ interface LauncherApi {
 }
 const api = (window as unknown as { MegacityLauncher?: LauncherApi }).MegacityLauncher;
 
-const settings = (() => { try { return JSON.parse(localStorage.getItem('mc-launcher') || '{}'); } catch { return {}; } })() as { fullscreen?: boolean };
+const settings = (() => { try { return JSON.parse(localStorage.getItem('mc-launcher') || '{}'); } catch { return {}; } })() as { fullscreen?: boolean; mute?: boolean };
 const save = () => { try { localStorage.setItem('mc-launcher', JSON.stringify(settings)); } catch { /* ignore */ } };
 
 document.getElementById('app')!.innerHTML = `
 <div class="lw">
-  <div class="drag"><span class="ttl"><b>MEGA</b>CITY · Launcher</span><div class="wbtn"><button id="min" title="Minimieren">–</button><button id="cls" title="Schließen">${icon('close', 16)}</button></div></div>
+  <div class="drag"><span class="ttl"><b>MEGA</b>CITY · Launcher</span><div class="wbtn"><button id="snd" title="Musik an/aus"></button><button id="min" title="Minimieren">–</button><button id="cls" title="Schließen">${icon('close', 16)}</button></div></div>
   <div class="hero" style="background-image:url(${hero})"><div class="shade"></div>
     <div class="logo"><span>PROJECT</span><b>MEGA<em>CITY</em></b><small>Bauen · Verwalten · Erleben</small></div>
   </div>
@@ -72,7 +73,27 @@ if (api) {
   api.info().then((i) => { document.getElementById('ver')!.textContent = `Spiel ${i.version} · App ${i.appVersion}${i.portable ? ' · portabel' : ''}`; });
 } else render({ state: 'latest', version: GAME_VERSION });
 
-play.onclick = () => { if (!ready) return; play.classList.add('go'); api?.launch({ fullscreen: !!settings.fullscreen }); };
+// calm menu music + a quiet city in the distance (the launcher is an app window – no gesture needed;
+// in a browser preview the first click starts it)
+const snd = document.getElementById('snd') as HTMLButtonElement;
+const sndIcon = () => { snd.innerHTML = icon(settings.mute ? 'mute' : 'sound', 17); snd.classList.toggle('off', !!settings.mute); };
+audio.calm = true; audio.setMusic(0.32); audio.setSfx(0.45); audio.setAmb(0.4);
+audio.ambience({ traffic: 0.35, near: 0.1, rain: 0, snow: 0, wind: 0.2, night: 0, season: 1 });
+const startAudio = () => { if (settings.mute) return; audio.start(); audio.ambience({ traffic: 0.35, near: 0.1, rain: 0, snow: 0, wind: 0.2, night: 0, season: 1 }); };
+startAudio();
+window.addEventListener('pointerdown', startAudio);
+snd.onclick = () => { settings.mute = !settings.mute; save(); sndIcon(); if (settings.mute) audio.fadeTo(0, 0.4); else { startAudio(); audio.fadeTo(1, 0.6); } };
+sndIcon();
+document.addEventListener('visibilitychange', () => { if (document.hidden) audio.suspend(); else if (!settings.mute) audio.resume(); });
+document.querySelectorAll<HTMLElement>('button, .opt').forEach((b) => b.addEventListener('mouseenter', () => audio.sfx('hover')));
+document.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button:not(#play)')) audio.sfx('click'); });
+
+play.onclick = () => {
+  if (!ready) return; play.classList.add('go'); audio.sfx('chime');
+  // fade out, then stop – the launcher window is only hidden while the game runs
+  audio.fadeTo(0, 1.2); setTimeout(() => audio.suspend(), 1400);
+  api?.launch({ fullscreen: !!settings.fullscreen });
+};
 (document.getElementById('fs') as HTMLInputElement).onchange = (e) => { settings.fullscreen = (e.target as HTMLInputElement).checked; save(); };
 document.getElementById('chk')!.onclick = () => api?.liveCheck();
 document.getElementById('gh')!.onclick = () => api?.openUrl('https://github.com/svenrueger2-ship-it/megacity');

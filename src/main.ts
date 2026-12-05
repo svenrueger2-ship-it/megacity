@@ -10,7 +10,7 @@ import { GAME_VERSION, PATCHNOTES } from './data/patchnotes';
 import { icon } from './ui/icons';
 import { platform } from './platform';
 import { Quality } from './render/scene';
-import { audio } from './audio';
+import { audio, AUDIO_DEFAULTS } from './audio';
 
 const app = document.getElementById('app')!;
 app.innerHTML = '<canvas id="c"></canvas>';
@@ -221,14 +221,21 @@ async function whatsNew() {
 }
 function cmpVer(a: string, b: string) { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0) ? 1 : -1; return 0; }
 
-// audio needs a user gesture
+// audio: the apps (Windows / Android) may start it right away, browsers only after a user gesture –
+// start() is safe to call repeatedly and resumes a suspended context
 const unlock = () => audio.start();
-window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
-document.addEventListener('visibilitychange', () => { if (audio.ctx) { if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume(); } });
+window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock); window.addEventListener('touchend', unlock);
+document.addEventListener('visibilitychange', () => { if (document.hidden) audio.suspend(); else audio.resume(); });
 
 (async () => {
-  const mv = await loadSetting<number>('musicVol'), sv = await loadSetting<number>('sfxVol');
-  if (mv !== undefined) audio.musicVol = mv; if (sv !== undefined) audio.sfxVol = sv;
+  // v0.7.8 remixed all audio much quieter – old saved volumes (made for the loud mix) are reset once
+  if ((await loadSetting<number>('audioV')) !== 2) { saveSetting('audioV', 2); saveSetting('musicVol', AUDIO_DEFAULTS.music); saveSetting('sfxVol', AUDIO_DEFAULTS.sfx); }
+  else {
+    const mv = await loadSetting<number>('musicVol'), sv = await loadSetting<number>('sfxVol');
+    if (mv !== undefined) audio.setMusic(mv); if (sv !== undefined) audio.setSfx(sv);
+  }
+  const av = await loadSetting<number>('ambVol'); if (av !== undefined) audio.setAmb(av);
+  if (platform.app) audio.start();
   const hp = await loadSetting<boolean>('haptic'); if (hp !== undefined) audio.haptic = hp;
   const q = await loadSetting<Quality>('quality');
   const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;

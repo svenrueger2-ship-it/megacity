@@ -212,6 +212,9 @@ export class Game {
     this.sc.updateDayNight(c.tod, c.season, this.cam.smoothTarget, this.cam.smoothDist);
     this.overlay.setLight(this.sc.light);
     audio.night = this.sc.night; audio.calm = this.menuMode;
+    { const w = c.wx.w, sd = this.cam.smoothDist;
+      audio.ambience({ traffic: Math.min(1, (this.traffic.cars.length + this.life.cars.length) / 160 + Math.sqrt(c.st.pop) / 260), near: Math.max(0, Math.min(1, 1 - (sd - 40) / 520)),
+        rain: this.sc.wx.rain, snow: this.sc.wx.snow, wind: w.wind, night: this.sc.night, season: c.season }); }
     const wm = this.tv.waterMat.uniforms;
     wm.uTime.value = this.time; wm.uSun.value.copy(this.sc.sunDir); wm.uSunCol.value.copy(this.sc.sun.color); wm.uSky.value.copy(this.sc.horizon);
     wm.uLight.value = 0.25 + 0.75 * this.sc.light; wm.uFrozen.value = c.season === 0 && this.t.preset === 'gebirge' ? 0.6 : 0;

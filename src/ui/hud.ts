@@ -577,6 +577,8 @@ export class Hud {
       <h3>Sound</h3>
       <div class="slider"><span>Musik</span><input type="range" min="0" max="100" value="${Math.round(audio.musicVol * 100)}" id="vmus"><b>${Math.round(audio.musicVol * 100)} %</b></div>
       <div class="slider"><span>Effekte</span><input type="range" min="0" max="100" value="${Math.round(audio.sfxVol * 100)}" id="vsfx"><b>${Math.round(audio.sfxVol * 100)} %</b></div>
+      <div class="slider"><span>Umgebung</span><input type="range" min="0" max="100" value="${Math.round(audio.ambVol * 100)}" id="vamb"><b>${Math.round(audio.ambVol * 100)} %</b></div>
+      <p class="muted small">Umgebung: Verkehr, Regen, Wind, Vögel und Grillen – je näher du heranzoomst, desto mehr hörst du.</p>
       ${touch ? `<label class="toggle"><input type="checkbox" id="haptic" ${audio.haptic ? 'checked' : ''}> Vibration beim Bauen</label>` : ''}
       <label class="toggle"><input type="checkbox" id="autores" ${this.g.sc.autoRes ? 'checked' : ''}> Automatische Auflösung (hält das Spiel flüssig)</label>
       <h3>Stadt</h3><div class="slider"><span>Name</span><input type="text" id="cityname" value="${this.g.c.name.replace(/"/g, '&quot;')}" maxlength="28"></div>
@@ -637,7 +639,7 @@ export class Hud {
     const gh = $('#gohome', el);
     if (gh && g.selected?.kind === 'citizen') gh.onclick = () => { const ci = g.citizens.list.get((g.selected as { id: number }).id); const b = ci && c.buildings[ci.home]; if (b) { g.follow = -1; g.cam.jump((b.x + 0.5) * CELL, (b.z + 0.5) * CELL, 90); } };
     el.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => b.onclick = () => { g.sc.setQuality(b.dataset.q as Quality); saveSetting('quality', b.dataset.q); this.renderPanel(); });
-    for (const [id, set, key] of [['#vmus', (v: number) => audio.setMusic(v), 'musicVol'], ['#vsfx', (v: number) => audio.setSfx(v), 'sfxVol']] as [string, (v: number) => void, string][]) {
+    for (const [id, set, key] of [['#vmus', (v: number) => audio.setMusic(v), 'musicVol'], ['#vsfx', (v: number) => audio.setSfx(v), 'sfxVol'], ['#vamb', (v: number) => audio.setAmb(v), 'ambVol']] as [string, (v: number) => void, string][]) {
       const sl = $<HTMLInputElement>(id, el); if (!sl) continue;
       sl.oninput = () => { set(+sl.value / 100); sl.nextElementSibling!.textContent = sl.value + ' %'; };
       sl.onchange = () => { saveSetting(key, +sl.value / 100); audio.sfx('click'); };

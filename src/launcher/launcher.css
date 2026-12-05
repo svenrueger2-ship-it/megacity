@@ -51,3 +51,4 @@ ul { padding-left: 18px; margin: 8px 0 14px; } li { margin: 5px 0; color: #cbd5e
 .wish em { font-style: normal; font-size: 11px; color: var(--mu); } .wish.drin em { color: var(--ok); }
 .keys { border-collapse: collapse; width: 100%; } .keys td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
 kbd { background: #1e293b; border: 1px solid #334155; border-bottom-width: 3px; border-radius: 6px; padding: 2px 8px; font-family: inherit; font-size: 12px; }
+.wbtn #snd.off { opacity: .55; }
