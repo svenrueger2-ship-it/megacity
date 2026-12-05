@@ -6,6 +6,11 @@ import { N, CELL, ROADS, Zone } from '../config';
 import { City, DIRS, Building } from './city';
 import { Signals } from './signals';
 
+/** body length of the vehicle models (m): long ones need wider turns */
+export function vehicleLength(model: number): number { return model === 7 ? 7.6 : model === 10 ? 8.4 : model === 11 ? 7 : model === 9 ? 5.6 : model === 4 || model === 5 || model === 12 ? 5 : 4.5; }
+/** long vehicles: share of the lane offset given up on tight turns, axle distance as a share of the length */
+const TURN_IN = 0.8, AXLES = 0.35;
+
 export interface Car {
   path: Int32Array; k: number; t: number; speed: number; maxSpeed: number; kind: number; color: number;
   x: number; y: number; z: number; yaw: number; wait: number; dest: number; alive: boolean;
@@ -84,6 +89,8 @@ export class Traffic {
   cars: Car[] = [];
   occ = new Uint8Array(N * N);     // cars currently in each road cell
   load = new Float32Array(N * N);  // smoothed traffic volume per cell (for heat map + routing)
+  /** smoothed seconds of real jam (stuck, not waiting at a red light) per road cell: shops and factories suffer from jams at their door */
+  jam = new Float32Array(N * N);
   maxCars = 350;
   private lists: { res: Building[]; work: Building[]; shop: Building[]; ind: Building[]; fuel: Building[]; parking: Building[] } = { res: [], work: [], shop: [], ind: [], fuel: [], parking: [] };
   /** cars at (or on their way to) the pumps of each gas station */
@@ -387,9 +394,10 @@ export class Traffic {
 
   private center(i: number): [number, number] { return [((i % N) + 0.5) * CELL, (((i / N) | 0) + 0.5) * CELL]; }
 
-  /** position on a smooth curve through cell centres (quadratic Bezier between edge midpoints) + right-hand lane offset */
-  private place(car: Car) {
-    const p = car.path, k = car.k, t = car.t;
+  /** point + direction on the smooth curve through cell centres (quadratic Bezier between edge midpoints), with the
+   *  right-hand lane offset. Long vehicles swing wide on turns towards their own lane side. */
+  private curvePt(car: Car, k: number, t: number, vl: number): [number, number, number, number] {
+    const p = car.path;
     const c0 = this.center(p[Math.max(0, k - 1)]), c1 = this.center(p[k]), c2 = this.center(p[Math.min(p.length - 1, k + 1)]);
     const a0: [number, number] = k === 0 ? c1 : [(c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2];
     const a1: [number, number] = k === p.length - 1 ? c1 : [(c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2];
@@ -402,9 +410,36 @@ export class Traffic {
     if (len < 1e-6) { tx = c2[0] - c1[0]; tz = c2[1] - c1[1]; len = Math.hypot(tx, tz) || 1; } // start of the trip: face the next cell
     tx /= len; tz /= len;
     const r = this.c.road[p[k]];
-    const lane = (r === 3 ? 2.6 : r === 2 ? 2.4 : 1.6) + car.lane;
-    car.x = x - tz * lane; car.z = z + tx * lane;
-    car.yaw = Math.atan2(tx, tz);
+    let lane = (r === 3 ? 2.6 : r === 2 ? 2.4 : 1.6) + car.lane;
+    if (vl > 5.2 && k > 0 && k < p.length - 1) {
+      const cross = (c1[0] - a0[0]) * (a1[1] - c1[1]) - (c1[1] - a0[1]) * (a1[0] - c1[0]);
+      if (cross > 1e-6) lane *= 1 - TURN_IN * Math.min(1, (vl - 4.4) / 3.6) * Math.sin(Math.PI * t);
+    }
+    return [x - tz * lane, z + tx * lane, tx, tz];
+  }
+  /** curve point `d` metres ahead (negative: behind) of (k, t), following the path across cells */
+  private along(car: Car, d: number, vl: number): [number, number, number, number] {
+    const p = car.path; let k = car.k, t = car.t + d / CELL;
+    while (t > 1 && k < p.length - 1) { t -= 1; k++; }
+    while (t < 0 && k > 0) { t += 1; k--; }
+    return this.curvePt(car, k, Math.max(0, Math.min(1, t)), vl);
+  }
+
+  /** places a vehicle on its path. Long vehicles are steered by their axles: front and rear axle both stay on the
+   *  lane and the body lies between them – the rear follows inside the curve instead of swinging out over the kerb */
+  private place(car: Car) {
+    const p = car.path, k = car.k;
+    const vl = vehicleLength(car.model);
+    if (vl > 5.2) {
+      const wb = vl * AXLES;
+      const f = this.along(car, wb, vl), b = this.along(car, -wb, vl);
+      let dx = f[0] - b[0], dz = f[1] - b[1]; const dl = Math.hypot(dx, dz);
+      if (dl > 0.3) { dx /= dl; dz /= dl; car.x = (f[0] + b[0]) / 2; car.z = (f[1] + b[1]) / 2; car.yaw = Math.atan2(dx, dz); }
+      else { const q = this.curvePt(car, k, car.t, vl); car.x = q[0]; car.z = q[1]; car.yaw = Math.atan2(q[2], q[3]); }
+    } else {
+      const q = this.curvePt(car, k, car.t, vl);
+      car.x = q[0]; car.z = q[1]; car.yaw = Math.atan2(q[2], q[3]);
+    }
     const ix = p[k] % N, iz = (p[k] / N) | 0;
     car.y = (this.c.t.isWater(ix, iz) || this.c.road[iz * N + ix] === 5 ? this.c.roadDeck(ix, iz) : this.c.t.heightAt(car.x, car.z) + 0.1) + 0.02;
   }
@@ -554,6 +589,7 @@ export class Traffic {
       if (gap < 2.2) car.speed = Math.min(car.speed, Math.max(0, gap - 1.0) * 2);
       const held = !blocked && gap < 4 && car.speed < 0.4;
       if (red) { if (car.wait === 0) sg.stops++; sg.waitSum += dt; }
+      if (blocked && !red) this.jam[p[car.k]] += dt;
       if (blocked) { car.wait += dt; if (car.wait > 25 && !red && !car.prio && !this.block[p[Math.min(p.length - 1, car.k + 1)]]) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } }
       else if (held) { car.wait += dt; if (car.wait > 60) { car.alive = false; if (car.cid >= 0) this.onArrive?.(car); } }
       else car.wait = Math.max(0, car.wait - dt * 2);
@@ -571,7 +607,9 @@ export class Traffic {
       if (!car.alive) continue;
       this.place(car);
       const cb = this.carBody.get(car); if (cb) { cb.x = car.x; cb.z = car.z; cb.yaw = car.yaw; }
-      if (!red) { flow += Math.min(1, car.speed / Math.max(1, vmax)); moving++; } // waiting at a red light is orderly, not a jam
+      // flow: share of cars not stuck in a queue. Slowing down for curves and junctions, pulling out or waiting at a red
+      // light is normal traffic – only a car that has been standing in a queue for a while counts as jam
+      if (!red) { flow += blocked && car.wait > 1.5 ? 0 : Math.max(0.65, Math.min(1, car.speed / Math.max(1, vmax))); moving++; }
     }
     // remove arrived / stuck cars
     if (this.cars.some((x) => !x.alive)) {
@@ -587,6 +625,7 @@ export class Traffic {
     // decay volume map
     const dec = Math.pow(0.5, dt / 20);
     for (let i = 0; i < this.load.length; i++) if (this.load[i] > 0.01) this.load[i] *= dec; else this.load[i] = 0;
+    for (let i = 0; i < this.jam.length; i++) if (this.jam[i] > 0.01) this.jam[i] *= dec; else this.jam[i] = 0;
   }
 
   /** call after roads changed: cars on removed roads disappear */

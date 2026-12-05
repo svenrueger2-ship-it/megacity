@@ -36,6 +36,7 @@ export class AiBuilder {
     if (!a.on || this.g.menuMode) return;
     if (c.day % 90 === 0) a.bad.length = 0;
     if (!c.sandbox && c.day % 30 === 0) this.taxes();
+    if (c.day % 30 === 15) this.housekeeping();
     if (--this.wait > 0) return;
     // per day: actions, new street blocks, utilities (0 gemütlich … 3 turbo)
     const sp = Math.max(0, Math.min(3, a.speed));
@@ -74,9 +75,15 @@ export class AiBuilder {
   private act(): '' | 'road' | 'svc' {
     if (!this.anchor()) return '';
     const c = this.c;
-    if (c.money < 0 && !c.sandbox) { this.status = 'Stadtkasse im Minus – wartet auf Einnahmen'; return ''; }
+    if (c.money < 0 && !c.sandbox) {
+      // in the red: only essentials (power, water, sewage, garbage – with an emergency loan if needed), nothing else
+      this.saving = false; this.sewWait = false;
+      const r = this.utilities(); if (r) return r;
+      this.status = 'Stadtkasse im Minus – wartet auf Einnahmen'; return '';
+    }
     this.saving = false; this.sewWait = false;
-    const r = this.utilities() || this.services();
+    // saving for a sewage plant (or the plot for it): no other services until it stands
+    const r = this.utilities() || (this.sewWait ? '' : this.services());
     if (r) return r;
     if (this.saving) {
       // a cheap loan instead of months of saving – only with positive cash flow and few loans
@@ -98,7 +105,7 @@ export class AiBuilder {
   private taxes() {
     const c = this.c, st = c.st, T = c.taxes;
     const flow = st.incomeM - st.expenseM;
-    if (c.money < 0 && flow < 0) this.austerity();
+    if (flow < 0) this.austerity(c.money < 0);
     // in debt with losses: trim the service budget (cheaper upkeep), back to normal once the city earns money again
     if (c.money < 0 && flow < 0 && c.serviceBudget > 75) { c.serviceBudget -= 5; this.say(`Sparkurs: Budget der Dienste auf ${c.serviceBudget} % gesenkt`, true); }
     else if (flow > 1000 && c.money > 5000 && c.serviceBudget < 100) { c.serviceBudget = Math.min(100, c.serviceBudget + 5); this.say(`Budget der Dienste wieder auf ${c.serviceBudget} % erhöht`); }
@@ -317,10 +324,11 @@ export class AiBuilder {
     let zoned = 0; for (let i = 0; i < N * N; i++) if (c.zone[i]) { zoned++; if (zoned > 4) break; }
     if (!zoned) return '';
     const lim = Math.max(3, u.zones * 0.08); // a few buildings on a windless summer day are no emergency
-    const short = st.powerCap === 0 || st.waterCap === 0 || u.power > lim || u.water > lim;
+    const garbShort = st.pop >= 300 && st.garbageProd > st.garbageCap * 1.1;
+    const short = st.powerCap === 0 || st.waterCap === 0 || u.power > lim || u.water > lim || garbShort;
     this.critical = short;
     let r = this.utilities2(st, u);
-    if (!r && short && !c.sandbox && c.st.pop >= 200 && c.loans.length < 2 && c.money < 25000 && c.st.incomeM - c.st.expenseM > 0 && this.g.sim.takeLoan(0)) { this.say('Notkredit über 25.000 € – Strom und Wasser gehen vor', true); r = this.utilities2(st, u); }
+    if (!r && short && !c.sandbox && c.st.pop >= 200 && c.loans.length < 2 && c.money < 25000 && c.st.incomeM - c.st.expenseM > -c.st.incomeM * 0.15 && this.g.sim.takeLoan(0)) { this.say('Notkredit über 25.000 € – Strom und Wasser gehen vor', true); r = this.utilities2(st, u); }
     this.critical = false;
     if (r) this.utilN++;
     else if (short) this.status = u.power > 0 || st.powerCap === 0 ? 'Strom fehlt – kein Geld für ein Kraftwerk' : 'Wasser fehlt – kein Geld für Wasserversorgung';
@@ -333,7 +341,7 @@ export class AiBuilder {
     let nominal = 0;
     for (const b of c.buildings) if (b && b.kind === 'svc') { const sd = SVC[b.svc]; if (sd.effect === 'power') nominal += sd.amount * (sd.id === 'solar' ? (c.season === 0 ? 0.5 : 0.8) : sd.id === 'wind' ? 0.8 : 1); if (sd.power) nominal += sd.power; }
     if (nominal === 0 || u.power > 2 || st.powerUse > nominal * 0.85) {
-      if (c.st.pop > 2500 && c.svcUnlocked('gas') && this.afford(c.price(SVC.gas.cost)) && this.place('gas', 'edge', true)) { this.say('Gaskraftwerk gebaut (70 MW)', true); return 'svc'; }
+      if (c.st.pop > 1500 && c.svcUnlocked('gas') && this.afford(c.price(SVC.gas.cost)) && this.place('gas', 'edge', true)) { this.say('Gaskraftwerk gebaut (70 MW)', true); return 'svc'; }
       if (c.st.pop > 400 && c.svcUnlocked('solar') && this.afford(c.price(SVC.solar.cost)) && this.place('solar', 'edge', true)) { this.say('Solarpark gebaut (18 MW)', true); return 'svc'; }
       let n = 0; for (let k = 0, m = st.powerCap === 0 ? 2 : u.power > 3 ? 2 : 1; k < m; k++) if (this.afford(c.price(SVC.wind.cost)) && this.place('wind', 'high')) n++;
       if (n) { this.say(n > 1 ? `${n} Windräder aufgestellt` : 'Windrad aufgestellt', true); return 'svc'; }
@@ -342,6 +350,7 @@ export class AiBuilder {
     if (st.waterCap === 0 || u.water > 0 || st.waterUse > st.waterCap * 0.82) {
       if (st.pop > 800 && c.svcUnlocked('waterworks') && this.afford(c.price(SVC.waterworks.cost)) && this.place('waterworks', 'shore', true)) { this.say('Wasserwerk am Ufer gebaut', true); return 'svc'; }
       if (this.afford(c.price(SVC.pump.cost)) && this.place('pump', 'shore')) { this.say('Wasserpumpe am Ufer gebaut', true); return 'svc'; }
+      if (st.pop > 300 && c.buildings.filter((b) => b && b.svc === 'tower').length >= 4 && this.buyShore('pump')) return 'svc';
       let n = 0; for (let k = 0, m = u.water > 3 ? 2 : 1; k < m; k++) if (this.afford(c.price(SVC.tower.cost)) && this.place('tower', 'edge')) n++;
       if (n) { this.say(n > 1 ? `${n} Wassertürme gebaut` : 'Wasserturm gebaut', true); return 'svc'; }
     }
@@ -350,8 +359,10 @@ export class AiBuilder {
       // overflowing sewage makes everybody unhappy: treat like a power cut
       const was = this.critical; if (st.sewage > st.sewageCap) this.critical = true;
       const ok = this.afford(c.price(SVC.sewage.cost)); this.critical = was;
-      if (!ok) { this.saving = true; this.sewWait = true; this.status = 'Spart für eine Kläranlage – Abwasser läuft über'; }
-      else { const was2 = this.critical; this.critical = true; const okp = this.place('sewage', 'shore', true); this.critical = was2; if (okp) { this.say('Kläranlage am Ufer gebaut', true); return 'svc'; } }
+      // no bank at all in the own land: first get a plot at the water (saving for a plant that cannot be placed helps nobody)
+      if (!this.ownedBanks() && this.buyShore('sewage')) return 'svc';
+      if (!ok) { this.saving = true; this.sewWait = true; if (this.ownedBanks()) this.status = 'Spart für eine Kläranlage – Abwasser läuft über'; }
+      else { const was2 = this.critical; this.critical = true; const okp = this.place('sewage', 'shore', true); this.critical = was2; if (okp) { this.say('Kläranlage am Ufer gebaut', true); return 'svc'; } if (this.buyShore('sewage')) return 'svc'; }
     }
     // garbage
     const full = st.landfillCap > 0 && st.landfillFill > st.landfillCap * 0.85;
@@ -450,11 +461,13 @@ export class AiBuilder {
    * find a spot and build. mode: edge = just outside the city (industrial side), high = hills at the edge (wind),
    * shore = at the water, near = close to (tx,tz). connect: may lay a short access road when no road is adjacent.
    */
-  private place(id: string, mode: 'edge' | 'high' | 'shore' | 'near', connect = false, tx = 0, tz = 0): Building | null {
+  private place(id: string, mode: 'edge' | 'high' | 'shore' | 'near', connect = false, tx = 0, tz = 0, rMax = 0): Building | null {
     const c = this.c, a = c.ai, t = c.t, s = SVC[id];
-    const R = Math.ceil(this.cityRadius());
-    const cands: { x: number; z: number; rot: number; s: number; needRoad: boolean }[] = [];
-    const r0 = mode === 'near' ? 0 : Math.max(2, R + 1), r1 = mode === 'near' ? 9 : R + (mode === 'shore' ? 45 : 18);
+    // the outermost zone can be far away in big or scattered cities: then also look closer in
+    const R = Math.ceil(rMax || this.cityRadius());
+    const cands: { x: number; z: number; rot: number; s: number; needRoad: boolean; level?: boolean }[] = [];
+    // shore: any bank from the centre outwards (big cities have their rivers inside the town)
+    const r0 = mode === 'near' ? 0 : mode === 'shore' ? 2 : Math.max(2, R + 1), r1 = mode === 'near' ? 9 : Math.min(N, R + (mode === 'shore' ? 45 : 18));
     const ox = Math.round(mode === 'near' ? tx : a.cx), oz = Math.round(mode === 'near' ? tz : a.cz);
     const step = r1 - r0 > 20 ? 2 : 1;
     // rings from the inside out; stop a few rings after enough candidates were found
@@ -470,22 +483,36 @@ export class AiBuilder {
       for (let rot = 0; rot < (s.w === s.d ? 1 : 2); rot++) {
         if (!this.freeFoot(id, x, z, rot)) continue;
         const p = c.svcPlan(id, x, z, rot);
-        let needRoad = false;
+        let needRoad = false, level = false;
+        // steep banks (mountains): the AI levels the lot first, like the player would with the terrain tools
+        if (!p.ok && p.reason === 'Gelände zu steil' && mode === 'shore') { level = true; p.ok = true; }
         if (!p.ok) { if (connect && p.reason === 'Braucht Anschluss an eine Straße') needRoad = true; else continue; }
         let sc = dist;
         if (mode === 'high') sc -= t.cellAvg(x, z) * 0.25;
         if (mode === 'edge' && s.pollution) sc -= Math.cos(Math.atan2(z - a.cz, x - a.cx) - a.ang) * 12;
         if (needRoad) sc += 12;
-        cands.push({ x, z, rot, s: sc, needRoad });
+        if (level) sc += 10;
+        cands.push({ x, z, rot, s: sc, needRoad, level });
       }
       }
     }
     cands.sort((p, q) => p.s - q.s);
     for (const k of cands.slice(0, 8)) {
+      if (k.level) {
+        const pl = c.svcPlan(id, k.x, k.z, k.rot); let avg = 0, n = 0;
+        for (let zz = pl.z; zz < pl.z + pl.d; zz++) for (let xx = pl.x; xx < pl.x + pl.w; xx++) { avg += c.t.cellAvg(xx, zz); n++; }
+        avg = Math.max(avg / n, WATER_LEVEL + 0.7);
+        for (let zz = pl.z; zz < pl.z + pl.d; zz++) for (let xx = pl.x; xx < pl.x + pl.w; xx++) c.t.levelCell(xx, zz, avg);
+        if (!c.sandbox) c.spend(c.price(n * 150));
+        const again = c.svcPlan(id, k.x, k.z, k.rot);
+        if (!again.ok && again.reason !== 'Braucht Anschluss an eine Straße') continue;
+        k.needRoad = !again.ok;
+      }
       if (k.needRoad && !this.connect(id, k.x, k.z, k.rot)) continue;
       const b = c.placeService(id, k.x, k.z, k.rot);
       if (b) return b;
     }
+    if ((mode === 'edge' || mode === 'high') && !rMax && R > 30) return this.place(id, mode, connect, tx, tz, Math.max(12, R * 0.55));
     return null;
   }
   /** lay the shortest free road from the side of a planned building to the car network (max 40 cells) */
@@ -554,20 +581,52 @@ export class AiBuilder {
 
   // ------------------------------------------------------------------ everything beyond the basics
   /** in debt and losing money: fewer buses and trams, no costly ordinances, surplus power plants / water towers go */
-  private austerity() {
-    const c = this.c, st = c.st;
+  private austerity(hard: boolean) {
+    const c = this.c;
+    // losing money but still in credit: first the ordinances (they cost per resident every month)
+    const pol = ['tourism', 'health', 'greenind', 'smallbiz', 'water', 'energy', 'recycle'].find((id) => c.policies[id]);
+    if (pol && !hard) { c.policies[pol] = false; this.say(`Sparkurs: Verordnung „${POLICY[pol].name}“ aufgehoben`, true); return; }
     const busy = c.tr.lines.filter((l) => l.veh > 1).sort((p, q) => q.veh * MODE[q.mode].upkeep - p.veh * MODE[p.mode].upkeep)[0];
     if (busy) { busy.veh = Math.max(1, busy.veh - Math.ceil(busy.veh / 3)); this.say(`Sparkurs: ${busy.name} fährt mit weniger Fahrzeugen`, true); }
     for (const id of ['greenind', 'tourism', 'health', 'smallbiz']) if (c.policies[id]) { c.policies[id] = false; this.say(`Sparkurs: Verordnung „${POLICY[id].name}“ aufgehoben`); }
-    const surplus = (eff: 'power' | 'water', ids: string[], use: number, cap: number) => {
-      for (const id of ids) {
-        const b = c.buildings.find((x) => x && x.svc === id); if (!b) continue;
-        const left = cap - SVC[id].amount * c.serviceBudget / 100;
-        if (left > use * 1.5 + 10) { c.removeBuilding(b); this.say(`Sparkurs: überzähliges ${SVC[id].name} abgebaut`); return true; }
+  }
+
+  /** monthly: full landfills go (they only cost upkeep), surplus power plants and water towers are taken down
+   *  (least efficient first) – a shrinking city must not keep paying for what it no longer needs */
+  private housekeeping() {
+    const c = this.c, st = c.st;
+    if (st.pop < 300) return;
+    let n = 0;
+    // full landfills: only when the rest can take today's garbage, otherwise keep them as long as they still count
+    for (const b of c.buildings) {
+      if (!b || b.svc !== 'landfill' || (b.fill || 0) < (SVC.landfill.storage || 0) * 0.995) continue;
+      c.removeBuilding(b); n++;
+    }
+    if (n) this.say(n > 1 ? `${n} volle Mülldeponien stillgelegt (sparen Unterhalt)` : 'Volle Mülldeponie stillgelegt (spart Unterhalt)', true);
+    // nominal capacity (wind and sun at their average) against use, with a safe margin for heat waves and growth
+    const eff = Math.max(0.5, Math.min(1.2, c.serviceBudget / 100));
+    const nom = (id: string) => SVC[id].amount * eff * (id === 'solar' ? (c.season === 0 ? 0.5 : 0.8) : id === 'wind' ? 0.8 : 1);
+    const trim = (ids: string[], use: number, label: string) => {
+      let cap = 0;
+      for (const b of c.buildings) if (b && b.kind === 'svc' && ids.includes(b.svc)) cap += nom(b.svc);
+      for (const b of c.buildings) if (b && b.kind === 'svc' && SVC[b.svc].effect === SVC[ids[0]].effect && !ids.includes(b.svc)) cap += nom(b.svc) + (SVC[b.svc].power || 0) * eff;
+      let k = 0;
+      for (const id of ids) for (const b of c.buildings) {
+        if (k >= 12 || !b || b.svc !== id) continue;
+        if (cap - nom(id) < use * 1.1 + (label === 'Strom' ? 8 : 200)) return k;
+        cap -= nom(id); c.removeBuilding(b); k++;
       }
-      return false;
+      return k;
     };
-    surplus('power', ['wind', 'solar'], st.powerUse, st.powerCap) || surplus('water', ['tower', 'pump'], st.waterUse, st.waterCap);
+    // many small water towers: one waterworks at the shore is far cheaper per m³ – the towers go next month
+    const towers = c.buildings.filter((b) => b && b.svc === 'tower').length;
+    if (towers >= 5 && c.svcUnlocked('waterworks') && this.afford(c.price(SVC.waterworks.cost) * 1.5) && this.place('waterworks', 'shore', true)) this.say(`Wasserwerk gebaut – ersetzt ${Math.min(towers, 12)} teure Wassertürme`, true);
+    // keep enough for the yearly peak (summer heat: up to +60 % water, winter: +30 % power) – no build/demolish cycles
+    const wNow = (c.season === 2 ? 1.25 : 1) * c.wx.waterUse(), pNow = c.season === 0 ? 1.3 : 1;
+    const p = trim(['wind', 'solar'], st.powerUse / pNow * 1.3 * 1.08, 'Strom'), w = trim(['tower', 'pump'], st.waterUse / wNow * 1.25 * 1.3 * 1.05, 'Wasser');
+    if (p) this.say(`${p} überzählige Windräder/Solarparks abgebaut – spart ${Math.round(p * SVC.wind.upkeep).toLocaleString('de-DE')} € im Monat`, true);
+    if (w) this.say(`${w} überzählige Wassertürme/Pumpen abgebaut`, true);
+    if (n || p || w) { this.g.sim.updateFields(true); this.g.ev.tick(); }
   }
   private has(id: string) { return this.c.buildings.filter((b) => b && b.svc === id).length; }
   /** may spend `cost` on a nice-to-have: keeps a clear cushion above the reserve in career */
@@ -787,6 +846,51 @@ export class AiBuilder {
   }
 
   // ------------------------------------------------------------------ land (career)
+  /** usable river / lake banks in the own land (flat enough cells next to water) */
+  private banksDay = -1; private banksV = 0;
+  private ownedBanks(): number {
+    const c = this.c; if (this.banksDay === c.day) return this.banksV;
+    let n = 0;
+    for (let z = 1; z < N - 1 && n < 6; z += 2) for (let x = 1; x < N - 1; x += 2) if (c.ownedCell(x, z) && !c.t.isWater(x, z) && c.t.nearWater(x, z, 1) && c.t.slope(x, z) <= 10) { n++; if (n >= 6) break; }
+    this.banksDay = c.day; this.banksV = n; return n;
+  }
+  /** career: no usable bank in the owned land → buy the nearest neighbouring plot that has one */
+  private shoreTry = -999;
+  private buyShore(id: string): boolean {
+    const c = this.c, a = c.ai;
+    if (c.sandbox || !a.buy || c.day - this.shoreTry < 20) return false;
+    this.shoreTry = c.day;
+    const price = c.nextPlotPrice();
+    let best = -1, bd = 1e9;
+    const banksOf = (p: number) => {
+      const x0 = (p % PLOTS) * PLOT_CELLS, z0 = Math.floor(p / PLOTS) * PLOT_CELLS;
+      let banks = 0;
+      for (let z = z0 + 1; z < z0 + PLOT_CELLS - 1; z += 2) for (let x = x0 + 1; x < x0 + PLOT_CELLS - 1; x += 2) if (!c.t.isWater(x, z) && c.t.nearWater(x, z, 1) && c.t.slope(x, z) <= 6) banks++;
+      return banks;
+    };
+    const shore: number[] = [];
+    for (let p = 0; p < PLOTS * PLOTS; p++) if (!c.owned[p] && banksOf(p) >= 3) shore.push(p);
+    const pd = (p: number, q: number) => Math.abs(p % PLOTS - q % PLOTS) + Math.abs(Math.floor(p / PLOTS) - Math.floor(q / PLOTS));
+    for (let p = 0; p < PLOTS * PLOTS; p++) {
+      if (c.owned[p] || !c.plotNeighbourOwned(p) || !shore.length) continue;
+      // a plot with a bank, or else the neighbour plot one step closer to the nearest water
+      const steps = Math.min(...shore.map((q) => pd(p, q)));
+      const x0 = (p % PLOTS) * PLOT_CELLS, z0 = Math.floor(p / PLOTS) * PLOT_CELLS;
+      const d = steps * 1000 + Math.hypot(x0 + PLOT_CELLS / 2 - a.cx, z0 + PLOT_CELLS / 2 - a.cz);
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best < 0) return false;
+    const need = price + c.price(SVC[id].cost) + 2000;
+    if (c.money < need) {
+      // a loan for the plot (sewage overflowing or expensive towers cost far more over time), otherwise save for it
+      const k = need - c.money > 25000 ? 1 : 0;
+      if (c.loans.length < 2 && c.st.incomeM > c.st.expenseM * 0.85 && this.g.sim.takeLoan(k)) this.say(`Kredit aufgenommen (${k ? '75.000' : '25.000'} €) für ein Grundstück am Wasser`, true);
+      if (c.money < need) { this.saving = true; this.sewWait = id === 'sewage'; this.status = `Spart für ein Grundstück am Wasser (${Math.round(need).toLocaleString('de-DE')} €)`; this.shoreTry = c.day - 15; return false; }
+    }
+    if (c.buyPlot(best)) return false;
+    this.say(`Grundstück ${bd >= 1000 ? 'Richtung Wasser' : 'am Wasser'} gekauft – für ${SVC[id].name === 'Wasserpumpe' ? 'günstiges Trinkwasser' : SVC[id].name}`, true);
+    return true;
+  }
   private buyLand(): '' | 'svc' {
     const c = this.c, a = c.ai;
     if (c.sandbox || !a.buy || !this.stuck) return '';

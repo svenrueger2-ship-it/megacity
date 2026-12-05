@@ -24,6 +24,7 @@ function run(mode: 'karriere' | 'sandbox', days: number) {
 }
 const a = run('karriere', 1440);
 if (a.st.pop < 300) throw new Error('FEHLER: KI-Stadt wächst nicht');
+if (a.money < -20000) throw new Error('FEHLER: KI-Stadt macht Verluste (' + Math.round(a.money) + ' €)');
 const b = run('sandbox', 300);
 if (b.st.pop < 1000) throw new Error('FEHLER: KI-Sandbox wächst nicht');
 if (b.tr.lines.length < 2 || !b.tr.lines.every((l) => b.tr.route(l).ok)) throw new Error('FEHLER: KI baut keine funktionierenden Nahverkehrslinien');

@@ -236,7 +236,15 @@ export class Sim {
 
     // --- needs, education, income classes, happiness, levels, abandonment
     let hapSum = 0, hapW = 0, powerShort = 0, waterShort = 0, sewShort = 0, garbShort = 0;
-    const flowPen = st.trafficFlow < 60 ? (60 - st.trafficFlow) / 3 : 0;
+    // shops and factories: deliveries suffer from real jams near their door (local), plus a small malus when the whole city is gridlocked
+    const flowPen = st.trafficFlow < 45 ? (45 - st.trafficFlow) / 5 : 0;
+    const jam = c.tr.traffic?.jam;
+    const jamAt = (b: { x: number; z: number; w: number; d: number }) => {
+      if (!jam) return 0;
+      let s = 0;
+      for (let z = Math.max(0, b.z - 2); z < Math.min(N, b.z + b.d + 2); z++) for (let x = Math.max(0, b.x - 2); x < Math.min(N, b.x + b.w + 2); x++) s += jam[z * N + x];
+      return s;
+    };
     const edu = [0, 0, 0, 0], classes = [0, 0, 0], needSum = new Array(8).fill(0);
     const healthPolicy = (c.policy('health') ? 6 : 0) - (wx.hasEvent('flu') ? 12 : 0);
     this.countTowers(); this.countMobility();
@@ -282,7 +290,11 @@ export class Sim {
         add('Parks & Deko', Math.min(12, f.park[i] * 5));
         add('Grundstückswert', (f.land[i] - 30) * 0.2);
         if (fill < 0.7 && !boot) add('Fehlende Arbeitskräfte', -(0.7 - fill) * 40);
-        if (b.type === Zone.Com || b.type === Zone.Ind) add('Verkehr/Lieferungen', -flowPen);
+        if (b.type === Zone.Com || b.type === Zone.Ind) {
+          const local = Math.min(12, jamAt(b) / 12);
+          if (local >= 1) add('Stau vor der Tür (Lieferungen)', -local);
+          if (flowPen >= 1) add('Verkehrskollaps in der Stadt', -flowPen);
+        }
         if (b.type === Zone.Office && eduHigh < 0.25 && pop > 300) add('Zu wenig Akademiker', -(0.25 - eduHigh) * 50);
         if (b.type === Zone.Leisure) add('Touristen', Math.min(12, tourists / 400));
       }
