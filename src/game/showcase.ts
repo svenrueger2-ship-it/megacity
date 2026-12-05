@@ -95,7 +95,7 @@ function nearestShore(g: Game, cx: number, cz: number) {
 }
 
 /** small theme park + zoo next to the showcase town (menu background) */
-export function buildDemoPark(g: Game, ox: number, oz: number, street: boolean): boolean {
+export function buildDemoPark(g: Game, ox: number, oz: number, street: boolean, warm = true): boolean {
   const c = g.c;
   for (let z = oz; z < oz + 19; z++) for (let x = ox; x < ox + 36; x++) if (!c.inside(x, z) || c.t.isWater(x, z) || c.t.slope(x, z) > 6 || (z > oz && (c.road[z * 256 + x] || c.bld[z * 256 + x] >= 0))) return false;
   const R = (x0: number, z0: number, x1: number, z1: number, ty: number) => c.buildRoad(c.roadLine(x0, z0, x1, z1), ty);
@@ -122,6 +122,7 @@ export function buildDemoPark(g: Game, ox: number, oz: number, street: boolean):
   }
   const v = lz.venueFor(gate); v.staff.janitor = 3; v.staff.mechanic = 2; v.staff.keeper = 2;
   lz.editing = -1;
+  if (!warm) return true;
   const vg = venueGraph(c);
   for (let d = 0; d < 12; d++) lz.day(new Map(vg.list.map((x) => [x.gate.id, x.contents])));
   return true;

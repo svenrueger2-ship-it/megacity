@@ -2,9 +2,11 @@
 // zones by demand, power/water/sewage/garbage, services where coverage is missing and some parks for beauty.
 // It uses exactly the same build rules and costs as the player (career mode: keeps a money reserve).
 
-import { N, CELL, Zone, Road, ROADS, PLOTS, PLOT_CELLS } from '../config';
-import { SVC } from '../city/defs';
-import type { City } from '../city/city';
+import { N, CELL, Zone, Road, ROADS, PLOTS, PLOT_CELLS, WATER_LEVEL } from '../config';
+import { SVC, POLICY } from '../city/defs';
+import { MODE, TMode } from '../transit/defs';
+import { buildDemoPark } from './showcase';
+import type { City, Building } from '../city/city';
 import type { Game } from './game';
 
 const B = 7; // block pitch: road every 7 cells → 6×6 interior, every cell within 3 of a road
@@ -24,6 +26,7 @@ export class AiBuilder {
   /** at most one new street block per day, whatever the speed */
   private blockN = 0; private blockMax = 1; private utilN = 0; private utilMax = 1;
   private toastAt = 0;
+  private extraTick = 0; private extraRot = 0;
   constructor(private g: Game) {}
   private get c(): City { return this.g.c; }
 
@@ -86,13 +89,16 @@ export class AiBuilder {
       if (this.saving && !this.sewWait) return this.zoneMore(true) || (this.stuck ? this.buyLand() : '');
       if (this.saving) return '';
     }
-    return this.zoneMore() || this.beautify() || this.buyLand();
+    // now and then something beyond the basics: public transport, leisure, a theme park & zoo, big projects, ordinances
+    if (++this.extraTick % 3 === 0) { const r = this.extras(); if (r) return r; }
+    return this.zoneMore() || this.beautify() || this.extras() || this.buyLand();
   }
 
   /** career: gentle tax steering – raise taxes when the city runs into debt, lower them again when rich */
   private taxes() {
     const c = this.c, st = c.st, T = c.taxes;
     const flow = st.incomeM - st.expenseM;
+    if (c.money < 0 && flow < 0) this.austerity();
     // in debt with losses: trim the service budget (cheaper upkeep), back to normal once the city earns money again
     if (c.money < 0 && flow < 0 && c.serviceBudget > 75) { c.serviceBudget -= 5; this.say(`Sparkurs: Budget der Dienste auf ${c.serviceBudget} % gesenkt`, true); }
     else if (flow > 1000 && c.money > 5000 && c.serviceBudget < 100) { c.serviceBudget = Math.min(100, c.serviceBudget + 5); this.say(`Budget der Dienste wieder auf ${c.serviceBudget} % erhöht`); }
@@ -444,7 +450,7 @@ export class AiBuilder {
    * find a spot and build. mode: edge = just outside the city (industrial side), high = hills at the edge (wind),
    * shore = at the water, near = close to (tx,tz). connect: may lay a short access road when no road is adjacent.
    */
-  private place(id: string, mode: 'edge' | 'high' | 'shore' | 'near', connect = false, tx = 0, tz = 0): boolean {
+  private place(id: string, mode: 'edge' | 'high' | 'shore' | 'near', connect = false, tx = 0, tz = 0): Building | null {
     const c = this.c, a = c.ai, t = c.t, s = SVC[id];
     const R = Math.ceil(this.cityRadius());
     const cands: { x: number; z: number; rot: number; s: number; needRoad: boolean }[] = [];
@@ -478,9 +484,9 @@ export class AiBuilder {
     for (const k of cands.slice(0, 8)) {
       if (k.needRoad && !this.connect(id, k.x, k.z, k.rot)) continue;
       const b = c.placeService(id, k.x, k.z, k.rot);
-      if (b) return true;
+      if (b) return b;
     }
-    return false;
+    return null;
   }
   /** lay the shortest free road from the side of a planned building to the car network (max 40 cells) */
   private connect(id: string, x: number, z: number, rot: number): boolean {
@@ -518,13 +524,13 @@ export class AiBuilder {
     return true;
   }
   /** shortest free street (max 30 cells) from any of the start cells to the car network */
-  private link(starts: number[]): boolean {
+  private link(starts: number[], maxLen = 30): boolean {
     const c = this.c, prev = new Int32Array(N * N).fill(-2), dist = new Uint8Array(N * N), q: number[] = [];
     for (const i of starts) { if (prev[i] !== -2 || !this.roadable(i % N, (i / N) | 0)) continue; prev[i] = -1; q.push(i); }
     let goal = -1;
     for (let h = 0; h < q.length && goal < 0; h++) {
       const i = q[h], cx = i % N, cz = (i / N) | 0;
-      if (dist[i] >= 30) continue;
+      if (dist[i] >= maxLen) continue;
       for (const [ddx, ddz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = cx + ddx, nz = cz + ddz; if (!c.inside(nx, nz)) continue;
         const j = nz * N + nx; if (prev[j] !== -2) continue;
@@ -544,6 +550,214 @@ export class AiBuilder {
   private roadable(x: number, z: number): boolean {
     const c = this.c, i = z * N + x;
     return !c.road[i] && c.bld[i] < 0 && !c.t.isWater(x, z) && c.ownedCell(x, z) && !c.lz.blocked(x, z) && c.t.slope(x, z) <= 12 && !c.zone[i];
+  }
+
+  // ------------------------------------------------------------------ everything beyond the basics
+  /** in debt and losing money: fewer buses and trams, no costly ordinances, surplus power plants / water towers go */
+  private austerity() {
+    const c = this.c, st = c.st;
+    const busy = c.tr.lines.filter((l) => l.veh > 1).sort((p, q) => q.veh * MODE[q.mode].upkeep - p.veh * MODE[p.mode].upkeep)[0];
+    if (busy) { busy.veh = Math.max(1, busy.veh - Math.ceil(busy.veh / 3)); this.say(`Sparkurs: ${busy.name} fährt mit weniger Fahrzeugen`, true); }
+    for (const id of ['greenind', 'tourism', 'health', 'smallbiz']) if (c.policies[id]) { c.policies[id] = false; this.say(`Sparkurs: Verordnung „${POLICY[id].name}“ aufgehoben`); }
+    const surplus = (eff: 'power' | 'water', ids: string[], use: number, cap: number) => {
+      for (const id of ids) {
+        const b = c.buildings.find((x) => x && x.svc === id); if (!b) continue;
+        const left = cap - SVC[id].amount * c.serviceBudget / 100;
+        if (left > use * 1.5 + 10) { c.removeBuilding(b); this.say(`Sparkurs: überzähliges ${SVC[id].name} abgebaut`); return true; }
+      }
+      return false;
+    };
+    surplus('power', ['wind', 'solar'], st.powerUse, st.powerCap) || surplus('water', ['tower', 'pump'], st.waterUse, st.waterCap);
+  }
+  private has(id: string) { return this.c.buildings.filter((b) => b && b.svc === id).length; }
+  /** may spend `cost` on a nice-to-have: keeps a clear cushion above the reserve in career */
+  private rich(cost: number, k = 2) { const c = this.c; return c.sandbox || c.money - cost >= this.reserve() * k + 15000; }
+  private cool(key: string, days: number) { const c = this.c; if (c.day - (this.svcAt.get(key) ?? -999) < days) return false; this.svcAt.set(key, c.day); return true; }
+  private extras(): '' | 'svc' | 'road' {
+    // take turns, so a busy category (new bus lines …) does not starve the others
+    const fns = [() => this.themePark(), () => this.bigProjects(), () => this.transit(), () => this.leisure(), () => this.policies()];
+    const k0 = this.extraRot++;
+    for (let k = 0; k < fns.length; k++) { const r = fns[(k0 + k) % fns.length](); if (r) return r; }
+    return '';
+  }
+
+  /** ordinances: switch on what the city needs and can pay for, off again when money runs out */
+  private policies(): '' | 'svc' {
+    const c = this.c, st = c.st, flow = st.incomeM - st.expenseM, pop = st.pop;
+    if (!this.cool('policy', 20)) return '';
+    const cost = (id: string) => c.price(POLICY[id].costPerRes * pop + POLICY[id].costFlat);
+    if (!c.sandbox && (flow < 0 || c.money < 5000)) {
+      for (const id of ['greenind', 'tourism', 'health', 'energy', 'water', 'recycle', 'smallbiz']) if (c.policies[id]) { c.policies[id] = false; this.say(`Verordnung „${POLICY[id].name}“ aufgehoben – die Kasse ist knapp`, true); return 'svc'; }
+      return '';
+    }
+    const want: [string, boolean][] = [
+      ['recycle', pop > 1200 && st.garbageCap > 0 && st.garbageProd > st.garbageCap * 0.85],
+      ['energy', pop > 800 && st.powerUse > st.powerCap * 0.9],
+      ['water', pop > 800 && (st.waterUse > st.waterCap * 0.9 || st.sewage > st.sewageCap * 0.9)],
+      ['greenind', pop > 2000 && (st.capBy[Zone.Ind] || 0) > 200 && st.happy < 65],
+      ['smallbiz', pop > 1000 && st.demand[Zone.Com] > 40],
+      ['health', pop > 3000 && flow > 4000],
+      ['tourism', pop > 2500 && st.attraction > 3 && flow > 3000],
+    ];
+    if (!c.sandbox && (c.money < 30000 || flow < 2000)) return '';
+    for (const [id, ok] of want) {
+      if (!ok || c.policies[id] || !POLICY[id]) continue;
+      if (!c.sandbox && flow - cost(id) < 800) continue;
+      c.policies[id] = true; this.say(`Verordnung „${POLICY[id].name}“ eingeführt`, true); return 'svc';
+    }
+    return '';
+  }
+
+  /** playground, mini golf, climbing forest, go-karts, sports – one each, inside the residential areas */
+  private leisure(): '' | 'svc' {
+    const c = this.c, pop = c.st.pop;
+    if (!this.cool('leisure', 8)) return '';
+    const list: [string, number, string][] = [['playground', 300, 'Abenteuerspielplatz'], ['minigolf', 800, 'Minigolfanlage'], ['climbing', 1200, 'Kletterwald'], ['plaza', 1500, 'Stadtpark mit Teich'], ['gokart', 2500, 'Kartbahn']];
+    for (const [id, p, name] of list) {
+      if (pop < p || !c.svcUnlocked(id) || this.has(id) >= 1 + Math.floor(pop / 8000) || !this.rich(c.price(SVC[id].cost))) continue;
+      if (!c.sandbox && c.st.incomeM - c.st.expenseM < SVC[id].upkeep * 3) continue;
+      const homes = c.buildings.filter((b) => b && b.kind === 'zone' && b.type === Zone.Res);
+      const h = homes.length ? homes[(this.extraTick * 7919) % homes.length]! : null;
+      const b = this.place(id, 'near', true, h ? h.x : c.ai.cx, h ? h.z : c.ai.cz);
+      if (b) { this.decorate(b); this.say(`${name} angelegt`, true); return 'svc'; }
+    }
+    return '';
+  }
+  /** benches, lamps, flowers and trees around a new leisure spot */
+  private decorate(b: Building) {
+    const c = this.c, kinds = ['bench', 'lamp', 'flowers', 'tree', 'tree', 'hedge'];
+    for (let k = 0; k < 4; k++) {
+      const side = k % 4, t = c.rng.next();
+      const x = side === 0 ? b.x + t * b.w : side === 1 ? b.x + b.w + 0.4 : side === 2 ? b.x + t * b.w : b.x - 0.4;
+      const z = side === 0 ? b.z - 0.4 : side === 1 ? b.z + t * b.d : side === 2 ? b.z + b.d + 0.4 : b.z + t * b.d;
+      c.placeProp(kinds[Math.floor(c.rng.next() * kinds.length)], x * CELL, z * CELL, c.rng.next() * Math.PI * 2);
+    }
+  }
+
+  /** public transport: bus ring lines, a tram line through the centre, metro, ferries */
+  private transit(): '' | 'svc' {
+    const c = this.c, pop = c.st.pop, tr = c.tr;
+    if (!this.cool('transit', 10)) return '';
+    const lines = (m: TMode) => tr.lines.filter((l) => l.mode === m).length;
+    if (!c.sandbox && (c.st.incomeM - c.st.expenseM < 4000 || c.money < 40000)) return '';
+    // buses: depot first, then one line per ~2.500 residents
+    if (pop >= 700 && c.svcUnlocked('busstop')) {
+      if (!this.has('busdepot')) {
+        if (this.rich(c.price(SVC.busdepot.cost)) && (this.place('busdepot', 'near', true, c.ai.cx + 4, c.ai.cz - 4) || this.place('busdepot', 'edge', true))) { this.say('Busbahnhof gebaut – bald fahren Busse', true); return 'svc'; }
+        return '';
+      }
+      if (lines('bus') < 1 + Math.floor(pop / 2500) && lines('bus') < 6 && this.rich(8000)) { if (this.makeLine('bus', 6, 0.55, lines('bus'))) return 'svc'; }
+    }
+    if (pop >= 3000 && c.svcUnlocked('tramstop')) {
+      if (!this.has('tramdepot')) { if (this.rich(c.price(SVC.tramdepot.cost)) && (this.place('tramdepot', 'near', true, c.ai.cx - 5, c.ai.cz + 5) || this.place('tramdepot', 'edge', true))) { this.say('Straßenbahndepot gebaut', true); return 'svc'; } }
+      else if (lines('tram') < Math.floor(pop / 5000) + 1 && lines('tram') < 4 && this.rich(20000)) { if (this.makeLine('tram', 5, 0.7, lines('tram') + 0.5)) return 'svc'; }
+    }
+    if (pop >= 6000 && c.svcUnlocked('metro') && lines('metro') < Math.floor(pop / 12000) + 1 && lines('metro') < 3 && this.rich(c.price(SVC.metro.cost) * 4)) { if (this.makeLine('metro', 4, 0.8, lines('metro') * 0.7 + 0.3)) return 'svc'; }
+    // harbour (cruise ships bring tourists), a ferry once two harbours exist
+    if (pop >= 2000 && c.svcUnlocked('harbor') && this.has('harbor') < (pop >= 6000 ? 2 : 1) && this.rich(c.price(SVC.harbor.cost))) {
+      const b = this.place('harbor', 'shore', true);
+      if (b) { this.say('Hafen am Wasser gebaut – Kreuzfahrtschiffe bringen Touristen', true); return 'svc'; }
+    }
+    if (this.has('harbor') >= 2 && !lines('ferry')) {
+      const hs = c.buildings.filter((b) => b && b.svc === 'harbor').map((b) => b!.id);
+      const l = tr.createLine('ferry', hs.slice(0, 2));
+      if (tr.route(l).ok) { this.say('Fährlinie zwischen den Häfen eröffnet', true); return 'svc'; }
+      tr.deleteLine(l);
+    }
+    return '';
+  }
+  /** stops on a ring around the centre (ordered by angle), joined into one line; removed again if the route fails */
+  private makeLine(mode: TMode, n: number, rFrac: number, phase: number): boolean {
+    const c = this.c, tr = c.tr, a = c.ai, R = Math.max(7, this.cityRadius() * rFrac), stopId = MODE[mode].stop;
+    const own = (b: Building | null | undefined) => tr.isStop(b, mode) && !tr.lines.some((l) => l.mode === mode && l.stops.includes(b!.id));
+    const ids: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const ang = a.ang + (k / n + phase / n) * Math.PI * 2, tx = a.cx + Math.cos(ang) * R, tz = a.cz + Math.sin(ang) * R;
+      // reuse a free stop nearby, else build one
+      const ex = c.buildings.find((b) => own(b) && Math.hypot(b!.x - tx, b!.z - tz) < 4 && !ids.includes(b!.id));
+      const b = ex || (this.rich(c.price(SVC[stopId].cost)) ? this.place(stopId, 'near', false, tx, tz) : null);
+      if (b) ids.push(b.id);
+    }
+    // tram: also stop in the centre (line crosses town)
+    if (mode === 'tram' || mode === 'metro') { const b = this.place(stopId, 'near', false, a.cx + 1, a.cz + 1); if (b && !ids.includes(b.id)) ids.splice(Math.floor(ids.length / 2), 0, b.id); }
+    if (ids.length < 2) return false;
+    const l = tr.createLine(mode, ids);
+    l.veh = c.sandbox ? Math.min(MODE[mode].maxVeh, Math.max(2, Math.round(ids.length * (mode === 'bus' ? 0.8 : 0.6)))) : 2;
+    if (!tr.route(l).ok) { tr.deleteLine(l); return false; }
+    this.say(`${l.name} eröffnet (${ids.length} Haltestellen)`, true);
+    return true;
+  }
+
+  /** railway to the map edge + station, airport, waste incinerator, more universities */
+  private bigProjects(): '' | 'svc' | 'road' {
+    const c = this.c, pop = c.st.pop;
+    if (!this.cool('big', 15)) return '';
+    if (pop >= 4000 && c.svcUnlocked('trainstation') && !this.has('trainstation') && this.rich(c.price(SVC.trainstation.cost) + 60000, 3)) {
+      if (this.railway()) return 'road';
+    }
+    if (pop >= 9000 && c.svcUnlocked('airport') && !this.has('airport') && this.rich(c.price(SVC.airport.cost), 3)) {
+      if (this.place('airport', 'edge', true)) { this.say('Flughafen eröffnet – Flugzeuge bringen Touristen', true); return 'svc'; }
+    }
+    if (pop >= 6000 && c.svcUnlocked('incinerator') && !this.has('incinerator') && this.rich(c.price(SVC.incinerator.cost), 3)) {
+      if (this.place('incinerator', 'edge', true)) { this.say('Müllverbrennung mit Kraftwerk gebaut (+25 MW)', true); return 'svc'; }
+    }
+    return '';
+  }
+  /** straight track from the edge of town to the nearest map border, station at its town end */
+  private railway(): boolean {
+    const c = this.c, a = c.ai, R = Math.ceil(this.cityRadius()) + 3;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ dx, dz, d: dx > 0 ? N - 1 - a.cx : dx < 0 ? a.cx : dz > 0 ? N - 1 - a.cz : a.cz })).sort((p, q) => p.d - q.d);
+    for (const { dx, dz } of dirs) for (const off of [0, 6, -6, 12, -12]) {
+      const sx = Math.round(a.cx + dx * R + (dz ? off : 0)), sz = Math.round(a.cz + dz * R + (dx ? off : 0));
+      if (!c.inside(sx, sz)) continue;
+      const ex = dx > 0 ? N - 1 : dx < 0 ? 0 : sx, ez = dz > 0 ? N - 1 : dz < 0 ? 0 : sz;
+      const cells = c.roadLine(sx, sz, ex, ez);
+      const p = c.roadPlan(cells, Road.Rail);
+      if (!p.ok || !this.rich(p.cost + c.price(SVC.trainstation.cost), 2)) continue;
+      c.buildRoad(cells, Road.Rail);
+      // the station sits beside the first track cells
+      const st = this.place('trainstation', 'near', true, sx + dz * 2 + dx * 2, sz + dx * 2 + dz * 2);
+      if (st) { this.say('Bahnstrecke und Bahnhof gebaut – Fernzüge bringen Pendler und Touristen', true); return true; }
+      for (const [x, z] of cells) if (c.road[z * N + x] === Road.Rail) c.bulldozeCell(x, z);
+      return false;
+    }
+    return false;
+  }
+
+  /** theme park with rides, shops, a roller coaster and zoo enclosures next to town */
+  private themePark(): '' | 'svc' {
+    const c = this.c, pop = c.st.pop;
+    if (this.has('parkgate') || pop < (c.sandbox ? 800 : 2500) || !c.svcUnlocked('ferris') || !this.rich(420000, 3)) return '';
+    if (!this.cool('themepark', 30)) return '';
+    const a = c.ai, R = Math.ceil(this.cityRadius());
+    const free = (ox: number, oz: number) => {
+      for (let z = oz - 1; z < oz + 21; z++) for (let x = ox - 1; x < ox + 38; x++) {
+        if (!c.inside(x, z) || !c.ownedCell(x, z) || c.t.isWater(x, z) || c.lz.blocked(x, z)) return false;
+        const i = z * N + x; if (c.road[i] || c.bld[i] >= 0 || c.zone[i]) return false;
+        if (z >= oz && x >= ox && z < oz + 19 && x < ox + 36 && c.t.slope(x, z) > 6) return false;
+      }
+      return true;
+    };
+    // whole map on a coarse grid: prefer spots just outside town (the city radius can span the map in big cities)
+    const cands: [number, number, number][] = [];
+    for (let oz = 2; oz < N - 23; oz += 4) for (let ox = 2; ox < N - 39; ox += 4) {
+      const d = Math.hypot(ox + 18 - a.cx, oz + 10 - a.cz);
+      if (free(ox, oz)) cands.push([ox, oz, Math.abs(d - Math.min(R + 12, 60))]);
+    }
+    cands.sort((p, q) => p[2] - q[2]);
+    for (const [ox, oz] of cands.slice(0, 6)) {
+      const starts: number[] = [];
+      for (let x = ox; x <= ox + 36; x++) starts.push(oz * N + x);
+      for (let z = oz; z <= oz + 21; z++) starts.push(z * N + ox);
+      // landscaping: level the park ground so rides and the coaster track fit
+      let avg = 0, n = 0; for (let z = oz + 1; z < oz + 19; z++) for (let x = ox + 1; x < ox + 36; x++) { avg += c.t.cellAvg(x, z); n++; }
+      avg /= n; if (avg < WATER_LEVEL + 0.8) continue;
+      if (!this.link(starts, 120)) continue;
+      for (let z = oz + 1; z < oz + 19; z++) for (let x = ox + 1; x < ox + 36; x++) c.t.levelCell(x, z, avg);
+      if (!c.sandbox) c.spend(c.price(n * 25));
+      if (buildDemoPark(this.g, ox, oz, true, false)) { this.say('Freizeitpark mit Achterbahn, Fahrgeschäften und Zoo-Gehegen eröffnet!', true); return 'svc'; }
+    }
+    return '';
   }
 
   // ------------------------------------------------------------------ beauty
